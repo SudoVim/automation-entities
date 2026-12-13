@@ -111,6 +111,10 @@ Sphinx sources live next to the modules (sibling `*.rst` files) with a root
 `index.rst`. Example usage starts at `examples.rst` and continues in
 `examples/`. Build with `make docs`,
 then open `docs/build/index.html`.
-Pull requests publish a preview on Netlify, and `master` publishes
-https://lively-croissant-4898fa.netlify.app.
+Pull requests from this repository publish a preview at
+https://docs.sudovim.net/automation-entities/pr/<number>/.
+That preview is removed after 30 days.
+`master` publishes https://docs.sudovim.net/automation-entities/latest/.
+A release tag `v<version>` publishes
+https://docs.sudovim.net/automation-entities/<version>/.
 Agent-oriented contribution notes are in [`AGENTS.md`](AGENTS.md).
