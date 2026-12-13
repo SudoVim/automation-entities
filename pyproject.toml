@@ -1,6 +1,6 @@
 [project]
 name = "automation-entities"
-version = "1.0.4"
+version = "1.0.5"
 authors = [
   { name="Michael Renken", email="michaelarenken@gmail.com" },
 ]
