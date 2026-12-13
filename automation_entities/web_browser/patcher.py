@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import subprocess
 from distutils.version import LooseVersion
@@ -6,6 +7,11 @@ from typing import Optional
 
 import undetected_chromedriver as uc
 from undetected_chromedriver.patcher import IS_POSIX
+
+# Google Chrome prints "Google Chrome <version>". ChromeDriver prints
+# "ChromeDriver <version> (...)". The version is the first dotted quad, not
+# the second whitespace-separated word.
+_CHROME_VERSION = re.compile(rb"\d+\.\d+\.\d+\.\d+")
 
 
 class Patcher(uc.Patcher):
@@ -57,12 +63,26 @@ class Patcher(uc.Patcher):
             return False
 
         installed_version = self.get_version_from_executable(self.executable_path)
-        if installed_version == self.version_full and self.is_binary_patched():
+        if (
+            _same_chrome_build(installed_version, self.version_full)
+            and self.is_binary_patched()
+        ):
             return True
 
         return False
 
     def download_chromedriver(self) -> str:
+        """
+        Download the chromedriver published for this browser's milestone.
+
+        The browser build is not always a chromedriver download. The patch
+        number can be one tick ahead of the browser. ``fetch_release_number``
+        returns the build that exists for ``version_main``, which
+        ``load_versions_from_chrome`` sets before this runs.
+        """
+        release = self.fetch_release_number()
+        self.version_full = release
+        self.version_main = release.version[0]
         _ = self.unzip_package(self.fetch_package())
         return self.patch_chromedriver()
 
@@ -79,7 +99,7 @@ class Patcher(uc.Patcher):
         chromium_version_full = self.get_version_from_executable(
             chromedriver_executable
         )
-        if chromium_version_full != self.version_full:
+        if not _same_chrome_build(chromium_version_full, self.version_full):
             return None
 
         os.makedirs(os.path.dirname(self.executable_path), mode=0o755, exist_ok=True)
@@ -96,7 +116,11 @@ class Patcher(uc.Patcher):
             ],
         )
 
-        return LooseVersion(out.decode().split()[1])
+        match = _CHROME_VERSION.search(out)
+        if match is None:
+            raise AssertionError(f"no chrome version in {out!r}")
+
+        return LooseVersion(match.group(0).decode())
 
     @staticmethod
     def find_chromedriver_executable() -> Optional[str]:
@@ -114,3 +138,12 @@ class Patcher(uc.Patcher):
                 return os.path.normpath(candidate)
 
         return None
+
+
+def _same_chrome_build(left: LooseVersion, right: LooseVersion) -> bool:
+    """True when *left* and *right* share major, minor, and build.
+
+    The patch number is allowed to differ. A driver one patch ahead of the
+    installed browser is still the driver for that build.
+    """
+    return tuple(left.version[:3]) == tuple(right.version[:3])
