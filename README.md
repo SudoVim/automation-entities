@@ -85,9 +85,25 @@ make check         # pyright + format-check + test + docs
 
 [`examples.rst`](examples.rst) is the hub. Each routine lives under
 [`examples/`](examples/), and [`examples/try_timeout.rst`](examples/try_timeout.rst)
-is the specific case for waits: when to raise `TryAgain`, when
-`ignore_exceptions` replaces that default, and how to pass `retry_action`.
-Hosts, account names, and credentials in those examples are placeholders.
+is the long form for waits. Hosts, account names, and credentials in those
+examples are placeholders.
+
+Caller rules:
+
+- `ignore_exceptions` replaces `(TryAgain,)`. Include `TryAgain` in any
+  tuple you pass when the body still raises it. `None` or `()` selects
+  `(TryAgain,)`, because the default is applied with `or`.
+- Pass `retry_action` the callable: `retry_action=browser.refresh`. That
+  runs after the sleep and before the next attempt. `retry_action=browser.refresh()`
+  calls `refresh` once immediately and passes `None`.
+- Catch `TimedOut` when the deadline is the outcome you mean. `TimedOut`
+  subclasses `AssertionError`, so `except AssertionError` and
+  `ignore_exceptions=(AssertionError,)` also swallow a timeout.
+- `timeout=0`, `step=0`, and `step_exp=0` select the defaults (60 seconds,
+  1 second, and a backoff exponent of 2), because each value is applied
+  with `or`.
+- Shut a browser down with `quit()`. `close()` only closes the current
+  window. `quit()` stops the driver and reaps its process.
 
 ## Documentation
 
