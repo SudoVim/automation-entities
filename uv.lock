@@ -45,6 +45,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "requests" },
     { name = "selenium" },
+    { name = "setuptools" },
     { name = "undetected-chromedriver" },
 ]
 
@@ -57,7 +58,6 @@ dev = [
     { name = "furo" },
     { name = "isort" },
     { name = "pytest-cov" },
-    { name = "setuptools" },
     { name = "sphinx", version = "8.1.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "sphinx", version = "9.0.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
     { name = "sphinx", version = "9.1.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -68,6 +68,7 @@ dev = [
 requires-dist = [
     { name = "requests", specifier = ">=2.34.2" },
     { name = "selenium", specifier = ">=4.51.0" },
+    { name = "setuptools", specifier = ">=84.0.0" },
     { name = "undetected-chromedriver", specifier = ">=3.5.5" },
 ]
 
@@ -80,7 +81,6 @@ dev = [
     { name = "furo", specifier = ">=2024.8.6" },
     { name = "isort", specifier = ">=9.0.2" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
-    { name = "setuptools", specifier = ">=84.0.0" },
     { name = "sphinx", specifier = ">=8.1.3" },
     { name = "twine", specifier = ">=7.0.0" },
 ]
