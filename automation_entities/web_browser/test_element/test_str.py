@@ -1,4 +1,19 @@
+from selenium.common.exceptions import StaleElementReferenceException
+
 from .common import ElementTestCase
+
+
+class _StaleElement:
+    @property
+    def text(self) -> str:
+        raise StaleElementReferenceException("replaced")
+
+    @property
+    def tag_name(self) -> str:
+        raise StaleElementReferenceException("replaced")
+
+    def get_attribute(self, _name: str) -> str:
+        raise StaleElementReferenceException("replaced")
 
 
 class TestStr(ElementTestCase):
@@ -52,3 +67,12 @@ class TestStr(ElementTestCase):
             "<common name='name' placeholder='placeholder' value='value'>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...</common>",
             cmp_str,
         )
+
+    def test_str_stale_raises(self) -> None:
+        self.element.element = _StaleElement()
+        with self.assertRaises(StaleElementReferenceException):
+            str(self.element)
+
+    def test_repr_stale(self) -> None:
+        self.element.element = _StaleElement()
+        self.assertEqual("<stale>", repr(self.element))

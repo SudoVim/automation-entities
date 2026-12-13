@@ -1,8 +1,20 @@
 from unittest.mock import MagicMock, create_autospec
 
+from selenium.common.exceptions import StaleElementReferenceException
+
 from ..context import Context, Subcontext
 from ..entities import Entity, describe
 from ..test_context import ContextTestCase
+
+
+class _Stale:
+    def __repr__(self) -> str:
+        raise StaleElementReferenceException("replaced")
+
+
+class _Boom:
+    def __repr__(self) -> str:
+        raise RuntimeError("bug")
 
 
 class MyEntity(Entity):
@@ -10,6 +22,12 @@ class MyEntity(Entity):
         self, a: str, b: str, c: str = "default_c", d: str = "default_d"
     ) -> str:
         return f"{a}, {b}, {c}, {d}"
+
+    def stale(self) -> _Stale:
+        return _Stale()
+
+    def boom(self) -> _Boom:
+        return _Boom()
 
 
 class TestDescribe(ContextTestCase):
@@ -68,3 +86,22 @@ class TestDescribe(ContextTestCase):
                 }
             ]
         )
+
+    def test_stale_repr_does_not_fail_the_call(self) -> None:
+        inner = describe(MyEntity.stale)
+        ret = inner(self.entity)
+        self.assertIsInstance(ret, _Stale)
+
+        self.assert_subcontexts(
+            [
+                {
+                    "message": "MyEntity.stale():",
+                    "log_messages": ["Return: <stale>"],
+                }
+            ]
+        )
+
+    def test_other_repr_errors_propagate(self) -> None:
+        inner = describe(MyEntity.boom)
+        with self.assertRaisesRegex(RuntimeError, "bug"):
+            inner(self.entity)

@@ -714,4 +714,10 @@ class Element(Entity):
             return f"<{self.element.tag_name}{format_attrs()} />"
 
     def __repr__(self) -> str:
-        return self.__str__()
+        # @describe logs this after the method returns. A redraw between
+        # those two reads must not fail the call. str() still raises, so a
+        # log read inside try_timeout can retry.
+        try:
+            return self.__str__()
+        except StaleElementReferenceException:
+            return "<stale>"
