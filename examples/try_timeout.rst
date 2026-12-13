@@ -23,10 +23,6 @@ route, a remote object that shows up later, or a click that is not ready.
 Examples below assume ``TryAgain``, ``TimedOut``, and ``try_timeout`` are
 imported from :mod:`automation_entities.utils`.
 
-.. contents::
-   :local:
-   :depth: 1
-
 Contract
 --------
 
