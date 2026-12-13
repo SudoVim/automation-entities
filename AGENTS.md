@@ -68,6 +68,10 @@ make check           # pyright + format-check + test + docs
 - After doc edits, run `make docs` and fix Sphinx warnings you introduce.
 - Human overview: `README.md`. Agent overview: this file.
 
+## Docs hosting
+
+`.github/workflows/docs.yml` publishes the Sphinx HTML to Netlify. A pull request gets a preview at `pr-<number>--lively-croissant-4898fa.netlify.app`. That address stays up. Netlify keeps the latest deploy for the preview and deletes older deploys after 30 days. A push to `master` publishes https://lively-croissant-4898fa.netlify.app. The site sends `X-Robots-Tag: noindex`. The site id and auth token are GitHub secrets `NETLIFY_SITE_ID` and `NETLIFY_AUTH_TOKEN`.
+
 ## Notes
 
 - Selenium is always mocked in unit tests; driver creation tests patch

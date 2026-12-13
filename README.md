@@ -85,4 +85,6 @@ make check         # pyright + format-check + test + docs
 
 Sphinx sources live next to the modules (sibling `*.rst` files) with a root
 `index.rst`. Build with `make docs`, then open `docs/build/index.html`.
+Pull requests publish a preview on Netlify, and `master` publishes
+https://lively-croissant-4898fa.netlify.app.
 Agent-oriented contribution notes are in [`AGENTS.md`](AGENTS.md).
