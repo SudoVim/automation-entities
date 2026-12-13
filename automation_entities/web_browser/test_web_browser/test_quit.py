@@ -39,3 +39,14 @@ class TestQuit(WebBrowserTestCase):
 
         self.driver.quit.assert_called_once_with()
         self.assertIsNone(self.web_browser._driver)
+
+    @patch("automation_entities.web_browser.web_browser.create_webdriver")
+    def test_quit_without_driver(self, create_webdriver: MagicMock) -> None:
+        self.web_browser._driver = None
+
+        self.web_browser.quit()
+
+        create_webdriver.assert_not_called()
+        self.driver.quit.assert_not_called()
+        self.assertIsNone(self.web_browser._driver)
+        self.assert_subcontexts([])

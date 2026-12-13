@@ -258,7 +258,9 @@ Do not retry a programming error or an unexpected 4xx. Do not pass
 ## Notes
 
 - Shut down a `WebBrowser` with `quit()`. `close()` only closes the current
-  window. `quit()` stops the driver and reaps its process.
+  window. `quit()` stops the driver and reaps its process. Both return
+  immediately when no driver was started, so a `finally` block does not
+  launch a browser after a failed start.
 - Selenium is always mocked in unit tests; driver creation tests patch
   `webdriver` / `undetected_chromedriver`.
 - Chromedriver patching in `patcher.py` is intentional for undetected Chrome;

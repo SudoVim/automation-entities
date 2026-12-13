@@ -7,8 +7,11 @@ Short scripts log through the module-level
 a :class:`~automation_entities.context.Context`. A grocery runner and a
 one-off browser both do this: build the client, do the work, and quit the
 browser on the way out. :meth:`~automation_entities.web_browser.WebBrowser.quit`
-stops the driver and reaps its process. :meth:`~automation_entities.web_browser.WebBrowser.close`
-only closes the current window.
+stops the driver and reaps its process, and does nothing when no driver
+was started, so this cleanup does not launch a browser after a failed
+start. :meth:`~automation_entities.web_browser.WebBrowser.close`
+only closes the current window, and it likewise does nothing when no
+driver was started.
 
 .. code-block:: python
 
@@ -21,6 +24,7 @@ only closes the current window.
         browser.get("https://shop.example/search")
         browser.page_info_result()
     finally:
-        # quit stops the driver and reaps its process. close only closes the window.
+        # quit stops the driver and reaps its process. It does nothing when
+        # the driver was never started. close only closes the window.
         browser.quit()
 
