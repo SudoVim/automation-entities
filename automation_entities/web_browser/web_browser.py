@@ -20,7 +20,7 @@ from selenium.webdriver.remote.webelement import WebElement
 from ..context import Context
 from ..entities import Entity, SubInteraction, describe
 from ..utils import SecretString, TimedOut, Timeout, TryAgain, try_timeout
-from .driver import Browser, create_webdriver
+from .driver import Browser, create_webdriver, headless_user_agent
 
 
 class WebBrowser(Entity):
@@ -33,6 +33,12 @@ class WebBrowser(Entity):
     :param str baseurl: the base url of the web page
     :param Browser browser: the browser to use
     :param Optional[str] user_data_dir: (optional) where to store user data
+    :param Optional[str] user_agent: Chrome ``--user-agent`` value. When
+        this is omitted and ``headless`` is true, the first launch sends
+        the reduced user agent a headed Chrome of the installed major
+        would send (``Chrome/<major>.0.0.0`` and this OS's frozen platform
+        token). That value is kept for later launches. Pass a string to
+        send it unchanged. A headed browser keeps Chrome's own agent.
     :param bool headless: whether to start the browser in headless mode
     :param Optional[Sequence[str]] page_hosts: extra hosts that count as
         this site when the browser follows a redirect of ``baseurl``
@@ -120,17 +126,19 @@ class WebBrowser(Entity):
     def driver(self) -> WebDriver:
         """
         selenium driver object with which to interface with web client
+
+        The first access starts the browser and opens ``baseurl``. A
+        headless browser with no ``user_agent`` is given the reduced
+        headed agent before that launch; see the ``user_agent`` parameter.
         """
         if self._driver is None:
             with self.interaction():
                 self.request(f"open {self.baseurl}")
 
-                self._driver = create_webdriver(
-                    self.browser,
-                    headless=self.headless,
-                    user_data_dir=self.user_data_dir,
-                    user_agent=self.user_agent,
-                )
+                if self.headless and self.user_agent is None:
+                    self.user_agent = headless_user_agent()
+
+                self._driver = self._create_driver()
 
                 self._driver.set_page_load_timeout(30)
 
@@ -139,6 +147,34 @@ class WebBrowser(Entity):
                 self._driver.get(self.baseurl)
 
         return self._driver
+
+    def _create_driver(self) -> WebDriver:
+        return create_webdriver(
+            self.browser,
+            headless=self.headless,
+            user_data_dir=self.user_data_dir,
+            user_agent=self.user_agent,
+        )
+
+    def _shutdown_driver(self) -> None:
+        """
+        Stop the current driver and reap its process.
+
+        Does not log. ``quit`` logs, then calls this.
+        """
+        driver = self._driver
+        if driver is None:
+            return
+
+        pid = driver.service.process.pid
+        driver.quit()
+        self._driver = None
+
+        try:
+            _ = os.waitpid(pid, os.WNOHANG)
+
+        except ChildProcessError:
+            pass
 
     def close(self) -> None:
         """
@@ -169,15 +205,7 @@ class WebBrowser(Entity):
 
         with self.interaction():
             self.request("quit")
-            pid = self.driver.service.process.pid
-            self.driver.quit()
-            self._driver = None
-
-            try:
-                _ = os.waitpid(pid, os.WNOHANG)
-
-            except ChildProcessError:
-                pass
+            self._shutdown_driver()
 
     def refresh(self) -> None:
         """

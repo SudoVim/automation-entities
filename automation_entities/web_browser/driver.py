@@ -2,8 +2,8 @@
 module containing logic for creating the selenium webdriver
 """
 
-import os
-from typing import Literal, Optional, Tuple
+import platform
+from typing import Dict, Literal, Optional, Tuple
 
 import undetected_chromedriver as uc
 from selenium import webdriver
@@ -12,6 +12,64 @@ from selenium.webdriver.remote.webdriver import WebDriver
 from .patcher import Patcher
 
 Browser = Literal["chrome", "undetected-chrome"]
+
+# Frozen platform tokens from Chrome's reduced user agent. The major version
+# is the only field that changes: Chrome/<major>.0.0.0.
+_CHROME_PLATFORM: Dict[str, str] = {
+    "Linux": "X11; Linux x86_64",
+    "Darwin": "Macintosh; Intel Mac OS X 10_15_7",
+    "Windows": "Windows NT 10.0; Win64; x64",
+}
+
+
+def reduced_chrome_user_agent(major: int, system: Optional[str] = None) -> str:
+    """
+    Reduced user agent a headed Chrome of major version *major* sends.
+
+    The version is ``<major>.0.0.0``. The platform token is frozen:
+    ``X11; Linux x86_64``, ``Macintosh; Intel Mac OS X 10_15_7``, or
+    ``Windows NT 10.0; Win64; x64``. *system* is a ``platform.system()``
+    value (``Linux``, ``Darwin``, or ``Windows``). The default is this
+    machine.
+    """
+    if system is None:
+        system = platform.system()
+
+    try:
+        platform_token = _CHROME_PLATFORM[system]
+    except KeyError:
+        raise ValueError(f"no reduced Chrome user agent for {system}") from None
+
+    return (
+        f"Mozilla/5.0 ({platform_token}) AppleWebKit/537.36 "
+        f"(KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36"
+    )
+
+
+def chrome_major_version() -> int:
+    """
+    Major version of the installed Chrome or Chromium.
+
+    Runs ``--version`` on the discovered binary. Does not start a webdriver.
+    """
+    executable = uc.find_chrome_executable()
+    if not executable:
+        raise AssertionError("could not find a chrome executable")
+
+    version = Patcher.get_version_from_executable(executable)
+    return int(version.version[0])
+
+
+def headless_user_agent() -> str:
+    """
+    Reduced headed user agent for the installed Chrome on this OS.
+
+    Headless Chrome sends this same string with ``HeadlessChrome`` where
+    headed Chrome sends ``Chrome``. ``WebBrowser`` passes the returned
+    value as ``--user-agent`` when headless mode is on and no user agent
+    was given.
+    """
+    return reduced_chrome_user_agent(chrome_major_version())
 
 
 def create_chrome_webdriver(
