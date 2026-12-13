@@ -37,6 +37,7 @@ class WebBrowser(Entity):
 
     .. automethod:: debug_info
     .. automethod:: close
+    .. automethod:: quit
     .. automethod:: refresh
 
     .. automethod:: get
@@ -54,9 +55,16 @@ class WebBrowser(Entity):
 
     .. automethod:: move_to
     .. automethod:: move_to_with_offset
+    .. automethod:: scroll
     .. automethod:: click
 
+    .. automethod:: build_url
+    .. automethod:: raw_request
     .. automethod:: download_file
+
+    .. automethod:: get_alert_text
+    .. automethod:: accept_alert
+    .. automethod:: dismiss_alert
     """
 
     baseurl: str
@@ -519,8 +527,10 @@ class Element(Entity):
     .. autoattribute:: element
 
     .. automethod:: get_elements
+    .. automethod:: iter_elements
     .. automethod:: get_element
     .. automethod:: get_element_retry
+    .. automethod:: get_text
     .. automethod:: get_attribute
     .. automethod:: assert_attribute
     .. automethod:: clear

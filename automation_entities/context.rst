@@ -17,3 +17,11 @@ Functions
 =========
 
 .. autofunction:: patch_dict
+
+Module attributes
+=================
+
+.. data:: background
+
+    Module-level :class:`Context` instance for lightweight logging when no
+    custom context is constructed.
