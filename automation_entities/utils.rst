@@ -29,3 +29,4 @@ Defaults
 .. autodata:: DEFAULT_STEP
 .. autodata:: DEFAULT_STEP_EXP
 .. autodata:: DEFAULT_IGNORE_EXCEPTIONS
+.. autodata:: SECRET_STRING_DISPLAY

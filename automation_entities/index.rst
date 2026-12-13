@@ -74,4 +74,5 @@ A call to ``do_something`` could look like::
     context
     entities
     utils
+    rest
     web_browser/index

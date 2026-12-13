@@ -80,7 +80,7 @@ def try_timeout(
         indicate that the function should be retried; if this value is
         specified, :class:`TryAgain` needs to be appended if it's also to
         be used to indicate the action should be retried
-    param retry_action: function to call before subsequent retries
+    :param retry_action: function to call before subsequent retries
     """
     timeout = timeout or DEFAULT_TIMEOUT
     step = step or DEFAULT_STEP
