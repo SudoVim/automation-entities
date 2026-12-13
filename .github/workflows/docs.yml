@@ -46,6 +46,16 @@ jobs:
           GIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
+          if [ -z "${NETLIFY_AUTH_TOKEN}" ] || [ -z "${NETLIFY_SITE_ID}" ]; then
+            if [ "${GITHUB_ACTOR}" = "dependabot[bot]" ]; then
+              echo "Dependabot cannot read Actions secrets; skipping the Netlify publish."
+              printf '' > preview-url.txt
+              printf '' > production-url.txt
+              exit 0
+            fi
+            echo "NETLIFY_AUTH_TOKEN and NETLIFY_SITE_ID must be set." >&2
+            exit 1
+          fi
           npm install --global netlify-cli@25.6.0
           if [ "$EVENT_NAME" = "pull_request" ]; then
             netlify deploy \
@@ -93,6 +103,10 @@ jobs:
         run: |
           set -euo pipefail
           preview=$(cat preview-url.txt)
+          if [ -z "$preview" ]; then
+            echo "No preview URL; skipping the pull request comment."
+            exit 0
+          fi
           production=$(cat production-url.txt)
           marker="<!-- automation-entities-docs-preview -->"
           body=$(printf '%s\nDocumentation preview: %s\n\nThis address stays up. Netlify deletes older deploys for it after 30 days and keeps the latest one. Merging publishes %s\n' \
