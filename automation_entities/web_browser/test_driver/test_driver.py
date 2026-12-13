@@ -106,6 +106,81 @@ class TestCreateChromeWebdriver(unittest.TestCase):
         webdriver.Chrome.assert_not_called()
 
 
+class TestReducedChromeUserAgent(unittest.TestCase):
+    def test_linux(self) -> None:
+        self.assertEqual(
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+            driver.reduced_chrome_user_agent(156, "Linux"),
+        )
+
+    def test_mac(self) -> None:
+        self.assertEqual(
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 "
+            "Safari/537.36",
+            driver.reduced_chrome_user_agent(156, "Darwin"),
+        )
+
+    def test_windows(self) -> None:
+        self.assertEqual(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+            driver.reduced_chrome_user_agent(156, "Windows"),
+        )
+
+    def test_unknown_system(self) -> None:
+        with self.assertRaises(ValueError):
+            driver.reduced_chrome_user_agent(156, "FreeBSD")
+
+    @patch("automation_entities.web_browser.driver.platform.system")
+    def test_defaults_to_this_machine(self, system: MagicMock) -> None:
+        system.return_value = "Linux"
+
+        self.assertEqual(
+            driver.reduced_chrome_user_agent(156, "Linux"),
+            driver.reduced_chrome_user_agent(156),
+        )
+        system.assert_called_once_with()
+
+
+class TestChromeMajorVersion(unittest.TestCase):
+    @patch("automation_entities.web_browser.driver.Patcher.get_version_from_executable")
+    @patch("automation_entities.web_browser.driver.uc.find_chrome_executable")
+    def test_major_from_chrome_version(
+        self, find_chrome_executable: MagicMock, get_version: MagicMock
+    ) -> None:
+        find_chrome_executable.return_value = "/usr/bin/google-chrome"
+        get_version.return_value.version = (156, 0, 7680, 50)
+
+        self.assertEqual(156, driver.chrome_major_version())
+        find_chrome_executable.assert_called_once_with()
+        get_version.assert_called_once_with("/usr/bin/google-chrome")
+
+    @patch("automation_entities.web_browser.driver.uc.find_chrome_executable")
+    def test_missing_chrome(self, find_chrome_executable: MagicMock) -> None:
+        find_chrome_executable.return_value = None
+
+        with self.assertRaises(AssertionError):
+            driver.chrome_major_version()
+
+
+class TestHeadlessUserAgent(unittest.TestCase):
+    @patch("automation_entities.web_browser.driver.chrome_major_version")
+    @patch("automation_entities.web_browser.driver.platform.system")
+    def test_uses_installed_major(
+        self, system: MagicMock, chrome_major_version: MagicMock
+    ) -> None:
+        system.return_value = "Linux"
+        chrome_major_version.return_value = 156
+
+        self.assertEqual(
+            driver.reduced_chrome_user_agent(156, "Linux"),
+            driver.headless_user_agent(),
+        )
+        chrome_major_version.assert_called_once_with()
+
+
 class TestPatchUndetected(unittest.TestCase):
     @patch("automation_entities.web_browser.driver.Patcher")
     def test_patch_undetected(self, Patcher: MagicMock) -> None:

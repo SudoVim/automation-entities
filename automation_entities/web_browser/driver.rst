@@ -18,6 +18,9 @@ Functions
 .. autofunction:: create_webdriver
 .. autofunction:: create_chrome_webdriver
 .. autofunction:: patch_undetected
+.. autofunction:: headless_user_agent
+.. autofunction:: reduced_chrome_user_agent
+.. autofunction:: chrome_major_version
 
 Patcher
 =======

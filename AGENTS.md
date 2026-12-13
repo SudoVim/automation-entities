@@ -54,6 +54,10 @@ make check           # pyright + format-check + test + docs
   and elements.
 - Assert logged interactions with `assert_subcontexts([...])` when the code
   under test uses `interaction` / `request` / `result`.
+- A headless `WebBrowser` with no `user_agent` calls `headless_user_agent()`
+  before `create_webdriver` and passes the result as `user_agent`. Patch
+  that function in tests so they do not run `chrome --version`. An explicit
+  `user_agent`, or `headless=False`, skips the call.
 - For wait helpers that call `try_timeout`, patch
   `automation_entities.web_browser.web_browser.try_timeout` (or the module under
   test) and use `assert_try_timeout_partial` when the call is a
@@ -261,6 +265,12 @@ Do not retry a programming error or an unexpected 4xx. Do not pass
   window. `quit()` stops the driver and reaps its process. Both return
   immediately when no driver was started, so a `finally` block does not
   launch a browser after a failed start.
+- Headless Chrome's default user agent contains `HeadlessChrome`. When
+  `user_agent` is omitted, the first `driver` access builds the reduced
+  headed string (`Chrome/<major>.0.0.0` and the frozen platform token)
+  from `chrome --version` and passes `--user-agent` on that same launch.
+  The value is stored on `user_agent`. Pass `user_agent` to skip this.
+  Headed browsers keep Chrome's own agent.
 - Selenium is always mocked in unit tests; driver creation tests patch
   `webdriver` / `undetected_chromedriver`.
 - Chromedriver patching in `patcher.py` is intentional for undetected Chrome;
