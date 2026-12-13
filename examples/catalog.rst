@@ -22,6 +22,7 @@ markup.
 
     class CatalogBrowser(WebBrowser):
         def __init__(self, context: Context, headless: bool = True):
+            # Reuse one Chrome profile so a later run is already signed in.
             profile = os.path.join("data", "browser", "profile")
             os.makedirs(profile, exist_ok=True)
             super().__init__(
@@ -34,6 +35,7 @@ markup.
         def get(self, url: str) -> None:
             super().get(url)
             try:
+                # The consent button is not on every page.
                 self.get_element("//button[.='Got it!']").click()
             except NoSuchElementException:
                 pass
@@ -42,6 +44,7 @@ markup.
         def open_creator(self, name: str) -> "CreatorPage":
             path = f"/creators/{name}"
             self.get(f"{self.baseurl}{path}")
+            # Returns only after the browser URL path matches.
             self.wait_page(path.lower())
             return CreatorPage(self, name)
 
@@ -58,6 +61,7 @@ markup.
             self.browser = browser
 
         def items(self) -> Iterator["Listing"]:
+            # Hover the feed first; some tiles only render after that.
             feed = self.browser.get_element_retry("//div[@class='tileFeed']", timeout=10)
             self.browser.move_to(feed)
             for anchor in feed.get_elements(".//a[contains(@href,'/items/')]"):
@@ -103,6 +107,7 @@ quit it when the node is finished:
 
     from automation_entities.context import background
 
+    # One browser for one item. quit reaps the driver even if title() raises.
     browser = CatalogBrowser(background)
     try:
         page = browser.open_item("https://catalog.example/items/abc123")

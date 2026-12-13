@@ -24,6 +24,7 @@ so a chain of lookups stays indented in the log.
             super().__init__(context, pprint.pformat(value))
 
         def get_value(self, key: Any) -> Any:
+            # interaction / request / result indent this lookup in the log.
             with self.interaction():
                 _ = self.request(f"get_value {key}")
                 if key not in self.value:
@@ -31,6 +32,8 @@ so a chain of lookups stays indented in the log.
                 found = self.value[key]
                 with self.result() as result:
                     result.log(f"Val: {pprint.pformat(found)}")
+                # A nested dict stays on the same context, so the next lookup
+                # stays indented under this one.
                 if isinstance(found, dict):
                     return DictAsserter(self.context, found)
                 return found
@@ -42,6 +45,7 @@ A task exposes that as ``assert_dict``:
 
 .. code-block:: python
 
+    # Each subscript is a logged get_value. "order" returns another asserter.
     payload = task.assert_dict({"order": {"id": 17, "status": "open"}})
     status = payload["order"]["status"]
 

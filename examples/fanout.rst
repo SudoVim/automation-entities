@@ -16,6 +16,7 @@ those overrides call.
 
 
     class Emitter(Protocol):
+        # The only surface FanoutContext calls. A real emitter prints or writes a file.
         def log_message(self, message: str) -> None: ...
         def push(self) -> None: ...
         def pop(self, level: int) -> None: ...
@@ -30,13 +31,14 @@ those overrides call.
             self.emitters.append(emitter)
 
         def log(self, message: str) -> None:
+            # stdout and every emitter see the same line.
             super().log(message)
             for emitter in self.emitters:
                 emitter.log_message(message)
 
         def subcontext(self, message: str) -> "FanoutSubcontext":
-            # Log the header at the current indent, then let __enter__
-            # deepen the trail. Emitters see the same header.
+            # Log the header at the current indent. __enter__ deepens the trail.
+            # Do not call self.log here: that would notify each emitter twice.
             super().log(message)
             for emitter in self.emitters:
                 emitter.log_message(message)
@@ -49,6 +51,7 @@ those overrides call.
             self.owner = owner
 
         def __enter__(self) -> "FanoutSubcontext":
+            # super increments log_position. Emitters move in with it.
             _ = super().__enter__()
             for emitter in self.owner.emitters:
                 emitter.push()
@@ -65,6 +68,7 @@ Tasks then log procedure, success, and failure text on that context, and wrap
 
 .. code-block:: python
 
+    # The header names the phase, so a failure in the trail shows which one it was.
     with task.context.subcontext(f"setup {task}"):
         task.setup()
     with task.context.subcontext(f"run {task}"):

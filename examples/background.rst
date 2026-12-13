@@ -15,10 +15,12 @@ only closes the current window.
     from automation_entities.context import background
     from automation_entities.web_browser import WebBrowser
 
+    # background is the shared Context. No need to construct one for a script.
     browser = WebBrowser(background, "https://shop.example", headless=False)
     try:
         browser.get("https://shop.example/search")
         browser.page_info_result()
     finally:
+        # quit stops the driver and reaps its process. close only closes the window.
         browser.quit()
 

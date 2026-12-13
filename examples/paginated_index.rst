@@ -26,6 +26,7 @@ whatever stores them. ``limit_pages`` caps a dry run.
         def iterate_rows(
             self, limit_pages: int | None = None
         ) -> Iterator[tuple[str, datetime.date]]:
+            # limit_pages is None for a full crawl and an int for a dry run.
             page = 0
             while limit_pages is None or page < limit_pages:
                 page += 1
@@ -40,6 +41,7 @@ whatever stores them. ``limit_pages`` caps a dry run.
                 pagination = self.get_element_retry("//ul[@class='pagination']")
                 nxt = pagination.get_element(".//li/a[.='Next']")
                 classes = nxt.get_attribute("class") or ""
+                # The control stays in the DOM when there is no next page.
                 if "disabled" in classes:
                     break
                 nxt.click()

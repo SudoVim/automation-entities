@@ -24,6 +24,7 @@ retries the check that the chosen store stuck. That assertion wait is
         URL = "https://shop.example"
 
         def __init__(self, context: Context, **kwargs):
+            # undetected Chrome plus a saved profile is what gets this site to load.
             super().__init__(
                 context,
                 self.URL,
@@ -34,6 +35,7 @@ retries the check that the chosen store stuck. That assertion wait is
 
         @describe
         def pick_store(self, postal_code: str, name: str) -> "Store":
+            # @describe logs the call and the return value on the context.
             button = self.store_button()
             if button.element.text.startswith(name):
                 return Store(self.context, self, name)
@@ -43,6 +45,7 @@ retries the check that the chosen store stuck. That assertion wait is
                 postal_code
             )
             self.get_element_retry("//button[.='Search']").click()
+            # Block until the first result exists, then scan the headers.
             _ = self.get_element_retry("//ol/li[1]//button")
 
             for header in self.get_elements("//ol/li//h3"):
@@ -50,6 +53,7 @@ retries the check that the chosen store stuck. That assertion wait is
                     header.get_element("../div//button").click()
                     break
             else:
+                # for/else: no header matched.
                 raise AssertionError(f"store {postal_code} {name} not found")
 
             def selected():
@@ -57,11 +61,13 @@ retries the check that the chosen store stuck. That assertion wait is
                 if not current.element.text.startswith(name):
                     raise AssertionError(f"store is {current.element.text!r}")
 
+            # ignore_exceptions replaces (TryAgain,). This check raises AssertionError.
             try_timeout(selected, ignore_exceptions=(AssertionError,), timeout=5)
             return Store(self.context, self, name)
 
         @describe
         def store_button(self) -> Element:
+            # Wait until the control exists and its label is non-empty.
             return self.find_element_retry(
                 "//button[@aria-label='Store change']",
                 lambda element: bool(element.element.text),
@@ -73,6 +79,7 @@ The same script passes ``background`` in and keeps the profile on disk:
 
     from automation_entities.context import background
 
+    # background is the shared log. The profile path is the one set on the class.
     browser = StoreClient(background, headless=False)
     try:
         store = browser.pick_store("00000", "Main Street")

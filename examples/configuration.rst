@@ -12,11 +12,13 @@ defaults.
 
     from automation_entities.context import Config, patch_dict
 
+    # patch_dict merges nested keys. It does not replace a sub-dict wholesale.
     arguments: dict = {}
     defaults: dict = {}
     for base in bases:
         patch_dict(arguments, base.ARGUMENTS)
         patch_dict(defaults, base.CONFIG_DEFAULTS)
+    # Subclass keys win over the bases. The JSON file, loaded next, wins over both.
     patch_dict(arguments, attrs.get("ARGUMENTS", {}))
     patch_dict(defaults, attrs.get("CONFIG_DEFAULTS", {}))
 
@@ -25,6 +27,8 @@ defaults.
 
 
     def get_config(config: Config, key: str):
+        # "shop.postal_code" walks shop, then postal_code.
+        # A missing or empty segment returns None so the caller can skip the task.
         parent = config
         for part in key.split("."):
             if part not in parent or parent[part] is None:

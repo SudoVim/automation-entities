@@ -34,11 +34,13 @@ element while the result grid is still rendering. That form of the wait is
         def search(self, query: str) -> "SearchResult":
             field = self.client.get_element_retry("//input[@id='search-input']")
             try:
+                # Absent when the field is already empty.
                 self.client.get_element("//button[@aria-label='Reset']").click()
             except NoSuchElementException:
                 pass
             field.send_keys(query)
             self.client.get_element("//button[@aria-label='search']").click()
+            # The next entity shares this context, so the log stays one trail.
             return SearchResult(self.context, self.client, query)
 
 
@@ -60,6 +62,8 @@ element while the result grid is still rendering. That form of the wait is
                     for element, fields in ProductCard.read_all(self.client)
                 ]
 
+            # The grid throws this while it is still rendering.
+            # The tuple replaces (TryAgain,), so collect must not raise TryAgain.
             return try_timeout(
                 collect,
                 ignore_exceptions=(StaleElementReferenceException,),
@@ -77,6 +81,8 @@ element while the result grid is still rendering. That form of the wait is
 
         @staticmethod
         def read_all(client: WebBrowser):
+            # Query cards, titles, prices, and links separately, then zip them
+            # so each card stays paired with its own fields.
             prefix = "//div[@data-qe-id='productCard']"
             cards = client.get_elements(prefix)
             titles = client.get_elements(f"{prefix}//div[@data-qe-id='productTitle']")
