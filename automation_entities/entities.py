@@ -7,6 +7,8 @@ import functools
 import time
 from typing import Any, Callable, Optional, TypeVar
 
+from selenium.common.exceptions import StaleElementReferenceException
+
 from .context import Context, Subcontext
 
 D = TypeVar("D", bound=Callable)
@@ -17,6 +19,12 @@ def describe(fcn: D) -> D:
     Decorator for :class:`Entity` instance methods that will describe the
     method call to the entity's context on entrance and print its return
     value on exit.
+
+    Reading the return value for that log can touch a live DOM node. If
+    that read raises ``StaleElementReferenceException``, the log records
+    ``<stale>`` and the return value is still returned. The read happens
+    after the method has finished, outside any ``try_timeout`` that ignored
+    the stale element while the method was running.
     """
 
     @functools.wraps(fcn)
@@ -29,7 +37,10 @@ def describe(fcn: D) -> D:
             arg_str = arg_str[:97] + "..."
         with self.context.subcontext(f"{fcn.__qualname__}({arg_str}):") as sctx:
             ret = fcn(self, *args, **kwds)
-            ret_str = repr(ret)
+            try:
+                ret_str = repr(ret)
+            except StaleElementReferenceException:
+                ret_str = "<stale>"
             if len(ret_str) > 100:
                 ret_str = ret_str[:97] + "..."
             sctx.log(f"Return: {ret_str}")
