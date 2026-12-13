@@ -117,3 +117,25 @@ class TestTryTimeout(unittest.TestCase):
                 call(1.0),
             ]
         )
+
+    @patch("time.time")
+    @patch("time.sleep")
+    def test_custom_ignore_exceptions(
+        self, mock_sleep: MagicMock, mock_time: MagicMock
+    ) -> None:
+        class CustomError(Exception):
+            pass
+
+        mock_time.side_effect = [0, 1]
+        fcn = MagicMock(side_effect=[CustomError("retry"), 7])
+        cmp_ret = try_timeout(fcn, ignore_exceptions=(CustomError,), timeout=5)
+        self.assertEqual(7, cmp_ret)
+
+        mock_sleep.assert_called_once_with(1.0)
+
+    def test_custom_ignore_exceptions_does_not_include_try_again(self) -> None:
+        def fcn():
+            raise TryAgain
+
+        with self.assertRaises(TryAgain):
+            try_timeout(fcn, ignore_exceptions=(ValueError,), timeout=1)

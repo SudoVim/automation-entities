@@ -1,0 +1,41 @@
+from unittest.mock import MagicMock, patch
+
+from .common import WebBrowserTestCase
+
+
+class TestQuit(WebBrowserTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        # create_autospec(WebDriver) does not expose .service; attach manually.
+        self.driver.service = MagicMock()
+        self.driver.service.process.pid = 12345
+
+    @patch("automation_entities.web_browser.web_browser.os.waitpid")
+    def test_quit(self, waitpid: MagicMock) -> None:
+        self.web_browser.quit()
+
+        self.assert_subcontexts(
+            [
+                {
+                    "message": "WebBrowser https://example.com:",
+                    "subcontexts": [
+                        {
+                            "message": "<<< quit",
+                        }
+                    ],
+                }
+            ]
+        )
+
+        self.driver.quit.assert_called_once_with()
+        self.assertIsNone(self.web_browser._driver)
+        waitpid.assert_called_once_with(12345, __import__("os").WNOHANG)
+
+    @patch("automation_entities.web_browser.web_browser.os.waitpid")
+    def test_quit_child_process_error(self, waitpid: MagicMock) -> None:
+        waitpid.side_effect = ChildProcessError()
+
+        self.web_browser.quit()
+
+        self.driver.quit.assert_called_once_with()
+        self.assertIsNone(self.web_browser._driver)
