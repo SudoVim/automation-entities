@@ -137,7 +137,9 @@ class WebBrowser(Entity):
 
     def close(self) -> None:
         """
-        Close the browser.
+        Close the current window. The driver process keeps running.
+
+        Use ``quit`` to stop the driver and reap its process.
         """
         with self.interaction():
             self.request("close")
@@ -146,7 +148,9 @@ class WebBrowser(Entity):
 
     def quit(self) -> None:
         """
-        Quit the browser.
+        Stop the driver and reap its process.
+
+        ``close`` only closes the current window.
         """
         with self.interaction():
             self.request("quit")

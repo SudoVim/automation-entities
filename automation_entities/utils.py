@@ -69,22 +69,45 @@ def try_timeout(
     recommended to use the :func:`functools.partial` function to generate a
     function that includes the desired args and keywords.
 
+    ``ignore_exceptions`` replaces ``(TryAgain,)``. Include ``TryAgain`` in
+    any tuple you pass when the body still raises it, or that exception
+    propagates on the first attempt. ``None`` or ``()`` selects
+    ``(TryAgain,)``, because the default is applied with ``or``.
+
+    Pass ``retry_action`` the callable. ``retry_action=browser.refresh``
+    runs after the sleep and before the next attempt, and it does not run
+    before the first attempt. ``retry_action=browser.refresh()`` calls
+    ``refresh`` once immediately and passes ``None``, so later attempts
+    have no hook.
+
+    Catch :class:`TimedOut` when the deadline is the outcome you mean.
+    :class:`TimedOut` subclasses ``AssertionError``, so
+    ``except AssertionError`` and ``ignore_exceptions=(AssertionError,)``
+    also swallow a timeout.
+
+    ``timeout=0``, ``step=0``, and ``step_exp=0`` select the defaults
+    (60 seconds, 1 second, and a backoff exponent of 2), because each value
+    is applied with ``or``.
+
     :param fcn: function to call
     :param Timeout timeout: number of seconds (or a fraction thereof) to
-        allow for the function to complete
+        allow for the function to complete. ``0`` selects the default of
+        60 seconds
     :param float step: number of seconds (or a fraction thereof) to wait
-        between the first and second calls
+        between the first and second calls. ``0`` selects the default of
+        1 second
     :param float step_exp: exponent to use to calculate the next step for
-        exponential backoff of retries (or 1 for no exponential backoff)
+        exponential backoff of retries (or 1 for no exponential backoff).
+        ``0`` selects the default exponent of 2
     :param tuple ignore_exceptions: subclasses of :class:`Exception` to
-        indicate that the function should be retried; if this value is
-        specified, :class:`TryAgain` needs to be appended if it's also to
-        be used to indicate the action should be retried
-    :param retry_action: function to call before subsequent retries
+        retry. This replaces ``(TryAgain,)``. Include :class:`TryAgain` in
+        the tuple when the body still raises it. ``None`` or ``()`` selects
+        ``(TryAgain,)``
+    :param retry_action: callable run after the sleep and before the next
+        attempt. Pass the callable itself; calling it here runs it once and
+        stores ``None``
 
-    Caller patterns, including how ``ignore_exceptions`` replaces
-    :class:`TryAgain` and how to pass ``retry_action``, are documented in
-    :ref:`try-timeout-patterns`.
+    Longer caller patterns are documented in :ref:`try-timeout-patterns`.
     """
     timeout = timeout or DEFAULT_TIMEOUT
     step = step or DEFAULT_STEP
