@@ -56,7 +56,7 @@ browser = WebBrowser(ctx, "https://example.com", headless=True)
 browser.get("https://example.com/login")
 element = browser.get_element("//input[@name='username']")
 element.send_keys("user")
-browser.close()
+browser.quit()
 ```
 
 ### RestEntity

@@ -2,11 +2,18 @@
 A signed-in download
 ====================
 
-A member site logs in through the browser, then copies the session cookies
-onto a ``requests`` session so later file downloads send the same login.
-Passwords go in as :class:`~automation_entities.utils.SecretString` so
+A member site logs in through the browser, then downloads with that same
+session. :meth:`~automation_entities.web_browser.WebBrowser.raw_request`
+copies the browser user agent, cookies, origin, and referer onto the
+request. :meth:`~automation_entities.web_browser.WebBrowser.download_file` is
+that GET plus writing the body to a path. Passwords go in as
+:class:`~automation_entities.utils.SecretString` so
 :func:`~automation_entities.entities.describe` prints asterisks instead of the
 secret. The values below are placeholders.
+
+A relative path is joined to the browser's base URL. An absolute URL is used
+as given. Use ``raw_request`` when the caller needs the response, and
+``download_file`` when the bytes belong in a file.
 
 .. code-block:: python
 
@@ -34,8 +41,8 @@ secret. The values below are placeholders.
 
         def fetch(self, url: str) -> requests.Response:
             self.sign_in("member", SecretString("password"))
-            session = requests.Session()
-            for cookie in self.driver.get_cookies():
-                session.cookies.set(cookie["name"], cookie["value"])
-            return session.get(url, allow_redirects=True)
+            return self.raw_request("GET", url, allow_redirects=True)
 
+        def save(self, url: str, filepath: str) -> None:
+            self.sign_in("member", SecretString("password"))
+            self.download_file(url, filepath)

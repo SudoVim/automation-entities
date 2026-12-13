@@ -77,5 +77,5 @@ The same script passes ``background`` in and keeps the profile on disk:
     try:
         store = browser.pick_store("00000", "Main Street")
     finally:
-        browser.close()
+        browser.quit()
 

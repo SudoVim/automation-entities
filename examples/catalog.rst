@@ -97,7 +97,7 @@ markup.
             return labels
 
 Callers that only need one item construct the browser from ``background`` and
-close it when the node is finished:
+quit it when the node is finished:
 
 .. code-block:: python
 
@@ -109,5 +109,5 @@ close it when the node is finished:
         title = page.title()
         tags = page.tags()
     finally:
-        browser.close()
+        browser.quit()
 

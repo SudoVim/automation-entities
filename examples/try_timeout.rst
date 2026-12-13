@@ -488,7 +488,7 @@ rebuilds the client and uses a 10 second gap over several minutes.
                 browser.wait_loaded(timeout=20)
             except TimedOut:
                 if not browser.signed_in():
-                    browser.close()
+                    browser.quit()
                     raise TryAgain
                 raise
             return browser

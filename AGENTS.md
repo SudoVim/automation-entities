@@ -213,7 +213,7 @@ try_timeout(once, timeout=timeout, retry_action=browser.refresh)
 
 Slow or rate-limited work raises `step` and `timeout` together. Retry a
 rejected login only when the page says so; let every other failure escape.
-A session that comes up blank is closed and retried with `step=10` over
+A session that comes up blank calls `quit` and is retried with `step=10` over
 several minutes. A landing URL that exists for only a moment uses
 `step_exp=1` so the gap does not grow from 1s to 2s to 4s and skip the page.
 
@@ -252,6 +252,8 @@ Do not retry a programming error or an unexpected 4xx. Do not pass
 
 ## Notes
 
+- Shut down a `WebBrowser` with `quit()`. `close()` only closes the current
+  window. `quit()` stops the driver and reaps its process.
 - Selenium is always mocked in unit tests; driver creation tests patch
   `webdriver` / `undetected_chromedriver`.
 - Chromedriver patching in `patcher.py` is intentional for undetected Chrome;
