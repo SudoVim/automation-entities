@@ -81,6 +81,10 @@ def try_timeout(
         specified, :class:`TryAgain` needs to be appended if it's also to
         be used to indicate the action should be retried
     :param retry_action: function to call before subsequent retries
+
+    Caller patterns, including how ``ignore_exceptions`` replaces
+    :class:`TryAgain` and how to pass ``retry_action``, are documented in
+    :ref:`try-timeout-patterns`.
     """
     timeout = timeout or DEFAULT_TIMEOUT
     step = step or DEFAULT_STEP

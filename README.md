@@ -81,10 +81,20 @@ make pyright       # basedpyright
 make check         # pyright + format-check + test + docs
 ```
 
+## Example usage
+
+[`examples.rst`](examples.rst) is the hub. Each routine lives under
+[`examples/`](examples/), and [`examples/try_timeout.rst`](examples/try_timeout.rst)
+is the specific case for waits: when to raise `TryAgain`, when
+`ignore_exceptions` replaces that default, and how to pass `retry_action`.
+Hosts, account names, and credentials in those examples are placeholders.
+
 ## Documentation
 
 Sphinx sources live next to the modules (sibling `*.rst` files) with a root
-`index.rst`. Build with `make docs`, then open `docs/build/index.html`.
+`index.rst`. Example usage starts at `examples.rst` and continues in
+`examples/`. Build with `make docs`,
+then open `docs/build/index.html`.
 Pull requests publish a preview on Netlify, and `master` publishes
 https://lively-croissant-4898fa.netlify.app.
 Agent-oriented contribution notes are in [`AGENTS.md`](AGENTS.md).

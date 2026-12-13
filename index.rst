@@ -16,6 +16,7 @@ Contents
     :maxdepth: 2
 
     automation_entities/index
+    examples
 
 Indices and tables
 ==================

@@ -1,0 +1,31 @@
+.. _examples:
+
+==============
+Example usage
+==============
+
+Reference for how callers use the package. The examples are shortened from
+real projects. Hosts, account names, paths, and credentials are replaced.
+
+The routines are whole clients and tasks. :ref:`try-timeout-patterns` is the
+specific case of the waits inside them.
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Routines
+
+   examples/background
+   examples/storefront
+   examples/search_results
+   examples/paginated_index
+   examples/catalog
+   examples/signed_in_download
+   examples/fanout
+   examples/logged_assertion
+   examples/configuration
+
+.. toctree::
+   :maxdepth: 2
+   :caption: Waits
+
+   examples/try_timeout

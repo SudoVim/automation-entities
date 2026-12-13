@@ -22,6 +22,7 @@ extending `Entity` / `WebBrowser` / `RestEntity` over calling selenium or
 | `automation_entities/web_browser/patcher.py` | Chromedriver find/patch for undetected Chrome |
 | `automation_entities/test_*` | Co-located unit tests (same pattern under `web_browser/`) |
 | `*.rst` next to modules | Sphinx docs; root `index.rst` + `docs/conf.py` |
+| `examples.rst` | Hub for example usage; pages live in `examples/` |
 
 ## Domain model
 
@@ -58,6 +59,181 @@ make check           # pyright + format-check + test + docs
   test) and use `assert_try_timeout_partial` when the call is a
   `functools.partial`.
 
+## `try_timeout` patterns
+
+Use these shapes when writing a wait. The long form is
+[`examples/try_timeout.rst`](examples/try_timeout.rst), linked from the
+example-usage hub [`examples.rst`](examples.rst). Prefer
+`get_element_retry`, `find_element_retry`, and `wait_page` when the wait is
+"node exists", "node matches a predicate", or "URL is this path". Call
+`try_timeout` yourself for anything else.
+
+Contract:
+
+- `fcn` takes no arguments. Close over locals, or bind a method with
+  `functools.partial`. Its return value is the wait's return value.
+- `TryAgain` means "not yet" and is retried. Every other exception
+  propagates unless listed in `ignore_exceptions`.
+- `ignore_exceptions` **replaces** `(TryAgain,)`. If the body still raises
+  `TryAgain`, include it in the tuple or it escapes immediately.
+- The deadline raises `TimedOut`, a subclass of `AssertionError`. Catch
+  `TimedOut` when you mean the deadline. `except AssertionError` and
+  `ignore_exceptions=(AssertionError,)` both swallow timeouts.
+- Defaults: 60s timeout, 1s first gap, backoff exponent 2 (1s, 2s, 4s, …).
+  `timeout=0`, `step=0`, and `step_exp=0` mean "use the default".
+- `retry_action` runs after the sleep and before the next attempt, never
+  before the first. Pass the callable (`retry_action=browser.refresh`).
+  `retry_action=browser.refresh()` refreshes once now and passes `None`.
+- Do not sleep inside `fcn`. If `retry_action` raises, that exception
+  propagates.
+- Attempts that go through `get_element` are logged. An optional probe that
+  should stay quiet can call the Selenium driver and catch `TimedOut`.
+
+Raise `TryAgain` until a condition holds, and return the value from `fcn`
+when the poll should produce one. Refresh only between failed attempts:
+
+```python
+def ready():
+    browser.page_info_result()
+    if browser.header != expected:
+        raise TryAgain
+
+try_timeout(ready, timeout=timeout)
+
+def match():
+    for comment in page.comments():
+        if comment.body == body:
+            return comment
+    raise TryAgain
+
+return try_timeout(match, retry_action=page.refresh)
+```
+
+A spinner still on the page is "not yet". Include `TryAgain` in
+`ignore_exceptions` whenever that argument is set and the body raises it.
+Convert a missing node into `TryAgain` instead of failing the wait:
+
+```python
+def settled():
+    if browser.get_elements("//div[contains(@class, 'spinner')]"):
+        raise TryAgain
+
+try_timeout(
+    settled,
+    step=5,
+    ignore_exceptions=(TryAgain, StaleElementReferenceException),
+)
+```
+
+`functools.partial` is for one method plus its arguments. This is what
+`get_element_retry` and `WebBrowser.get` do. Catch `TimedOut` when the node
+is optional:
+
+```python
+try_timeout(
+    functools.partial(driver.get, url),
+    ignore_exceptions=(TimeoutException,),
+)
+
+try:
+    heading = try_timeout(
+        functools.partial(driver.find_element, "xpath", "//h1"),
+        ignore_exceptions=(NoSuchElementException,),
+        timeout=2,
+    )
+except TimedOut:
+    heading = None
+```
+
+Search a set of matches by raising `TryAgain` when none fit. That is
+`find_element_retry`. Add `StaleElementReferenceException` only when a
+redraw throws it:
+
+```python
+def find():
+    for element in browser.get_elements("//textarea[.='']"):
+        if element.get_attribute("placeholder") == placeholder:
+            return element
+    raise TryAgain
+
+return try_timeout(
+    find,
+    ignore_exceptions=(TryAgain, StaleElementReferenceException),
+    timeout=10,
+)
+```
+
+Retry the click itself when the control is not interactable yet, or when a
+modal intercepts it. Keep the ignored exception as narrow as the failure:
+
+```python
+def click():
+    browser.get_element("//button[.='Connect']").click()
+
+try_timeout(click, ignore_exceptions=(WebDriverException,))
+```
+
+`ignore_exceptions=(AssertionError,)` is for a check that raises
+`AssertionError` rather than `TryAgain` (a label that has not stuck, a push
+that fails its assertion, a status cell with the wrong text). Pair it with
+`NoSuchElementException` when the cell may be absent. This replaces
+`TryAgain`, so do not raise `TryAgain` from that function.
+
+```python
+def selected():
+    label = browser.store_button().element.text
+    if not label.startswith(name):
+        raise AssertionError(f"store is {label!r}")
+
+try_timeout(selected, ignore_exceptions=(AssertionError,), timeout=5)
+```
+
+A grid that throws `StaleElementReferenceException` while rendering uses
+that class alone. Same replacement rule: do not also raise `TryAgain`
+unless it is in the tuple.
+
+```python
+return try_timeout(collect, ignore_exceptions=(StaleElementReferenceException,))
+```
+
+A short wait that times out is one failed attempt of a longer wait. Catch
+`TimedOut` and raise `TryAgain`. Put `refresh` in `retry_action`. An outer
+`ignore_exceptions=(TimedOut,)` fits when the inner call is itself a
+`try_timeout` and the next attempt should start by reloading:
+
+```python
+def once():
+    try:
+        browser.wait_page("/app/reviews", timeout=5)
+    except TimedOut:
+        raise TryAgain
+
+try_timeout(once, timeout=timeout, retry_action=browser.refresh)
+```
+
+Slow or rate-limited work raises `step` and `timeout` together. Retry a
+rejected login only when the page says so; let every other failure escape.
+A session that comes up blank is closed and retried with `step=10` over
+several minutes. A landing URL that exists for only a moment uses
+`step_exp=1` so the gap does not grow from 1s to 2s to 4s and skip the page.
+
+```python
+def once():
+    submit.click()
+    try:
+        browser.wait_not_page("/login", timeout=5)
+    except TimedOut:
+        if browser.get_elements("//div[.='Too many attempts']"):
+            raise TryAgain
+        raise
+
+try_timeout(once, timeout=120, step=60)
+try_timeout(wait_for_landing, step_exp=1)
+```
+
+Do not retry a programming error or an unexpected 4xx. Do not pass
+`timeout=0` to mean "no wait".
+
 ## Docs conventions
 
 - Keep a sibling `*.rst` beside each public module; register new modules in the
@@ -66,7 +242,9 @@ make check           # pyright + format-check + test + docs
 - Prefer autodoc (`autoclass` / `autofunction` / `automethod` lists in
   docstrings) over hand-duplicating APIs.
 - After doc edits, run `make docs` and fix Sphinx warnings you introduce.
-- Human overview: `README.md`. Agent overview: this file.
+- Human overview: `README.md`. Example usage: `examples.rst`, with each
+  routine and the `try_timeout` reference under `examples/`. Agent overview:
+  this file.
 
 ## Docs hosting
 
