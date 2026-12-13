@@ -6,6 +6,8 @@ Example usage
 
 Reference for how callers use the package. The examples are shortened from
 real projects. Hosts, account names, paths, and credentials are replaced.
+Selectors are a sketch of one page at one time. A miss on a live session
+is a selector bug. Read the context log for the xpath that failed.
 
 The routines are whole clients and tasks. :ref:`try-timeout-patterns` is the
 specific case of the waits inside them.

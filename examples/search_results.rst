@@ -16,6 +16,11 @@ more than one anchor, and zipping a separate query for every anchor pairs
 a title with another card's link. A sale card lists two dollar amounts.
 The amount to pay is the last one outside the parentheses.
 
+The xpaths below are a sketch of one page at one time, including the ones
+this page shares with the storefront client. Confirm them against the
+rendered page. A miss is a selector bug. The context log names the xpath
+that failed.
+
 .. code-block:: python
 
     import re

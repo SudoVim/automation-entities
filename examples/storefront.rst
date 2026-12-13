@@ -12,6 +12,10 @@ until a control has text, and :func:`~automation_entities.utils.try_timeout`
 retries the check that the chosen store stuck. That assertion wait is
 :ref:`retried until an assertion holds <try-timeout-assertion>`.
 
+The xpaths below are a sketch of one page at one time. Confirm them against
+the rendered page before treating them as the contract for a site. A miss
+is a selector bug. The context log names the xpath that failed.
+
 .. code-block:: python
 
     from automation_entities.context import Context
