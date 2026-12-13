@@ -139,8 +139,13 @@ class WebBrowser(Entity):
         """
         Close the current window. The driver process keeps running.
 
-        Use ``quit`` to stop the driver and reap its process.
+        Use ``quit`` to stop the driver and reap its process. Does nothing
+        when the driver was never started. Reading ``driver`` would start
+        one.
         """
+        if self._driver is None:
+            return
+
         with self.interaction():
             self.request("close")
             self.driver.close()
@@ -150,8 +155,13 @@ class WebBrowser(Entity):
         """
         Stop the driver and reap its process.
 
-        ``close`` only closes the current window.
+        ``close`` only closes the current window. Does nothing when the
+        driver was never started, so a ``finally`` block can call ``quit``
+        after a failed launch. Reading ``driver`` would start one.
         """
+        if self._driver is None:
+            return
+
         with self.interaction():
             self.request("quit")
             pid = self.driver.service.process.pid
