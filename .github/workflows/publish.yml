@@ -28,10 +28,6 @@ jobs:
         with:
           python-version: "3.10"
 
-      - name: Install Dependencies
-        run: |
-          uv sync --locked
-
       - name: Configure git
         run: |
           git config user.name "github-actions[bot]"
@@ -39,20 +35,26 @@ jobs:
 
       - name: Bump version
         run: |
-          info=$(uv run bump2version --dry-run --list ${{ inputs.version }})
+          uv sync --locked --only-group release --no-install-project
+          info=$(uv run --no-sync bump2version --dry-run --list ${{ inputs.version }})
           old=$(printf '%s\n' "$info" | sed -n 's/^current_version=//p')
           new=$(printf '%s\n' "$info" | sed -n 's/^new_version=//p')
           # Commit only after uv lock. bump2version would tag the previous
           # tree, and uv sync --locked rejects a release whose lockfile
           # still names the old package version.
-          uv run bump2version --no-commit --no-tag ${{ inputs.version }}
+          uv run --no-sync bump2version --no-commit --no-tag ${{ inputs.version }}
           uv lock
           git add pyproject.toml .bumpversion.cfg uv.lock
           git commit -m "Bump version: ${old} → ${new}"
           git tag -a "v${new}" -m "Bump version: ${old} → ${new}"
 
       - name: Build package
-        run: uv run python -m build
+        run: uv build
+
+      # Upload before pushing the tag. A rejected upload leaves master
+      # unmoved, and the next dispatch retries the same version.
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
 
       - name: Push version bump + tags
         run: git push --follow-tags
@@ -61,8 +63,3 @@ jobs:
         run: gh release create $(git describe --tags --abbrev=0) --generate-notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          password: ${{ secrets.PYPI_API_TOKEN }}

@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=84"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "automation-entities"
 version = "1.0.5"
@@ -5,11 +9,13 @@ authors = [
   { name="Michael Renken", email="michaelarenken@gmail.com" },
 ]
 description = "Automate routines in a descriptive way"
+keywords = ["automation"]
 readme = "README.md"
 requires-python = ">=3.10"
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
+    "Topic :: Software Development :: Automation",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
 ]
@@ -29,7 +35,17 @@ dependencies = [
 Homepage = "https://github.com/SudoVim/automation-entities"
 Issues = "https://github.com/SudoVim/automation-entities/issues"
 
+[tool.setuptools]
+packages = ["automation_entities", "automation_entities.web_browser"]
+
+[tool.setuptools.package-data]
+automation_entities = ["py.typed"]
+
 [dependency-groups]
+# The release workflow installs this group alone.
+release = [
+    "bump2version>=1.0.1",
+]
 dev = [
     "basedpyright>=1.40.2",
     "black>=26.10.1",
