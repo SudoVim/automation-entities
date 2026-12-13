@@ -241,6 +241,11 @@ Do not retry a programming error or an unexpected 4xx. Do not pass
   `web_browser/index.rst`).
 - Prefer autodoc (`autoclass` / `autofunction` / `automethod` lists in
   docstrings) over hand-duplicating APIs.
+- Do not add an in-page ``.. contents::`` directive. The HTML theme is Furo,
+  which already builds a page TOC in the sidebar. A manual contents block
+  renders as a red ERROR on the Netlify preview (and in local HTML). Rely on
+  headings and the sidebar; do not use the Furo escape-hatch class unless a
+  human asks for an in-page TOC.
 - After doc edits, run `make docs` and fix Sphinx warnings you introduce.
 - Human overview: `README.md`. Example usage: `examples.rst`, with each
   routine and the `try_timeout` reference under `examples/`. Agent overview:
