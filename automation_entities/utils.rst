@@ -6,6 +6,9 @@ utils
 
 .. automodule:: automation_entities.utils
 
+Anonymized caller patterns for :func:`try_timeout` are on
+:ref:`try-timeout-patterns`, linked from :ref:`examples`.
+
 Classes
 =======
 
