@@ -91,7 +91,7 @@ class TestCreateChromeWebdriver(unittest.TestCase):
         patch_undetected: MagicMock,
     ) -> None:
         options = webdriver.ChromeOptions.return_value
-        patch_undetected.return_value = "/path/to/chromedriver"
+        patch_undetected.return_value = ("/path/to/chromedriver", 159)
         uc.Chrome.return_value = "uc-chrome"
 
         ret = driver.create_chrome_webdriver(use_undetected=True)
@@ -101,6 +101,7 @@ class TestCreateChromeWebdriver(unittest.TestCase):
         uc.Chrome.assert_called_once_with(
             options=options,
             driver_executable_path="/path/to/chromedriver",
+            version_main=159,
         )
         webdriver.Chrome.assert_not_called()
 
@@ -110,7 +111,8 @@ class TestPatchUndetected(unittest.TestCase):
     def test_patch_undetected(self, Patcher: MagicMock) -> None:
         patcher = Patcher.return_value
         patcher.find_patch_chromedriver.return_value = "/patched/chromedriver"
+        patcher.version_main = 159
 
-        self.assertEqual("/patched/chromedriver", driver.patch_undetected())
+        self.assertEqual(("/patched/chromedriver", 159), driver.patch_undetected())
         Patcher.assert_called_once_with()
         patcher.find_patch_chromedriver.assert_called_once_with()

@@ -5,7 +5,7 @@ the web browser itself
 import functools
 import os
 import urllib.parse
-from typing import Any, Callable, Iterator, List, NamedTuple, Optional, Tuple
+from typing import Any, Callable, Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
 import requests
 from selenium.common.exceptions import (
@@ -34,6 +34,8 @@ class WebBrowser(Entity):
     :param Browser browser: the browser to use
     :param Optional[str] user_data_dir: (optional) where to store user data
     :param bool headless: whether to start the browser in headless mode
+    :param Optional[Sequence[str]] page_hosts: extra hosts that count as
+        this site when the browser follows a redirect of ``baseurl``
 
     .. automethod:: debug_info
     .. automethod:: close
@@ -72,6 +74,7 @@ class WebBrowser(Entity):
     user_data_dir: Optional[str]
     user_agent: Optional[str]
     headless: bool
+    page_hosts: Tuple[str, ...]
 
     _driver: Optional[WebDriver]
 
@@ -89,12 +92,14 @@ class WebBrowser(Entity):
         user_data_dir: Optional[str] = None,
         user_agent: Optional[str] = None,
         headless: bool = True,
+        page_hosts: Optional[Sequence[str]] = None,
     ):
         self.baseurl = baseurl
         self.browser = browser
         self.user_data_dir = user_data_dir
         self.user_agent = user_agent
         self.headless = headless
+        self.page_hosts = tuple(page_hosts or ())
 
         self._driver = None
 
@@ -139,8 +144,13 @@ class WebBrowser(Entity):
         """
         Close the current window. The driver process keeps running.
 
-        Use ``quit`` to stop the driver and reap its process.
+        Use ``quit`` to stop the driver and reap its process. Does nothing
+        when the driver was never started. Reading ``driver`` would start
+        one.
         """
+        if self._driver is None:
+            return
+
         with self.interaction():
             self.request("close")
             self.driver.close()
@@ -150,8 +160,13 @@ class WebBrowser(Entity):
         """
         Stop the driver and reap its process.
 
-        ``close`` only closes the current window.
+        ``close`` only closes the current window. Does nothing when the
+        driver was never started, so a ``finally`` block can call ``quit``
+        after a failed launch. Reading ``driver`` would start one.
         """
+        if self._driver is None:
+            return
+
         with self.interaction():
             self.request("quit")
             pid = self.driver.service.process.pid
@@ -212,16 +227,25 @@ class WebBrowser(Entity):
         """
         Compare that the current page matches the given *page* and, optionally,
         *baseurl*.
+
+        Hosts in ``page_hosts`` also match when the comparison origin is this
+        browser's base URL. A redirect from ``shop.example`` to
+        ``www.shop.example`` then counts as the same page. An explicit
+        *baseurl* for a different host is compared on its own.
         """
-        compare_page = urllib.parse.urlparse((baseurl or self.baseurl) + page)
+        origin = baseurl or self.baseurl
+        compare_url = urllib.parse.urlparse(origin + page)
         current_url = self.driver.current_url
         is_page = urllib.parse.urlparse(current_url)
         result.log(f"URL: {current_url}")
-        if compare_page.scheme != is_page.scheme:
+        if compare_url.scheme != is_page.scheme:
             return False
-        if compare_page.netloc != is_page.netloc:
+        allowed = {compare_url.netloc}
+        if urllib.parse.urlparse(self.baseurl).netloc == compare_url.netloc:
+            allowed.update(self.page_hosts)
+        if is_page.netloc not in allowed:
             return False
-        if compare_page.path.rstrip("/") != is_page.path.rstrip("/"):
+        if compare_url.path.rstrip("/") != is_page.path.rstrip("/"):
             return False
         # TODO: I'd like for this function to eventually allow comparisons of
         # other components of the URL, but for now, I'm keeping it simple.
@@ -714,4 +738,10 @@ class Element(Entity):
             return f"<{self.element.tag_name}{format_attrs()} />"
 
     def __repr__(self) -> str:
-        return self.__str__()
+        # @describe logs this after the method returns. A redraw between
+        # those two reads must not fail the call. str() still raises, so a
+        # log read inside try_timeout can retry.
+        try:
+            return self.__str__()
+        except StaleElementReferenceException:
+            return "<stale>"

@@ -3,7 +3,7 @@ module containing logic for creating the selenium webdriver
 """
 
 import os
-from typing import Literal, Optional
+from typing import Literal, Optional, Tuple
 
 import undetected_chromedriver as uc
 from selenium import webdriver
@@ -37,24 +37,30 @@ def create_chrome_webdriver(
         options.add_argument("--headless")
 
     if use_undetected:
-        driver_executable_path = patch_undetected()
+        driver_executable_path, version_main = patch_undetected()
         return uc.Chrome(
             options=options,
             driver_executable_path=driver_executable_path,
+            version_main=version_main,
         )
 
     return webdriver.Chrome(options=options)
 
 
-def patch_undetected():
+def patch_undetected() -> Tuple[str, int]:
     """
     Pre-patch the "undetected" chromedriver. This'll figure out the chrome
     executable that we're going to use and pre-patch it so that the
     "undetected_chromedriver" module doesn't try to do this itself and bungle
     it.
+
+    The returned major is the browser's ``version_main``. Passing it into
+    ``uc.Chrome`` keeps that library from logging that it could not detect
+    a version and assuming ``--headless=new``.
     """
     patcher = Patcher()
-    return patcher.find_patch_chromedriver()
+    executable_path = patcher.find_patch_chromedriver()
+    return executable_path, int(patcher.version_main)
 
 
 def create_webdriver(
