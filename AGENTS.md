@@ -23,6 +23,7 @@ extending `Entity` / `WebBrowser` / `RestEntity` over calling selenium or
 | `automation_entities/test_*` | Co-located unit tests (same pattern under `web_browser/`) |
 | `*.rst` next to modules | Sphinx docs; root `index.rst` + `docs/conf.py` |
 | `examples.rst` | Hub for example usage; pages live in `examples/` |
+| `docs/ci-cd.md` | CI/CD notes shared with automation-traverse |
 
 ## Domain model
 
@@ -254,6 +255,18 @@ Do not retry a programming error or an unexpected 4xx. Do not pass
 - Human overview: `README.md`. Example usage: `examples.rst`, with each
   routine and the `try_timeout` reference under `examples/`. Agent overview:
   this file.
+
+## CI/CD
+
+[automation-traverse](https://github.com/SudoVim/automation-traverse) is a
+sibling with matching CI/CD (GitHub Actions, uv, PyPI, Dependabot, and docs
+on `docs.sudovim.net`). How this repo's workflows, release, and publishing
+work, including fixes and current differences, is in
+[`docs/ci-cd.md`](docs/ci-cd.md).
+
+When you change CI/CD here, check whether automation-traverse needs the same
+change and flag it to Michael. Keep [`docs/ci-cd.md`](docs/ci-cd.md) aligned
+with automation-traverse's `docs/ci-cd.md`.
 
 ## Docs hosting
 
