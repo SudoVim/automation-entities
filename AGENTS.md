@@ -60,7 +60,8 @@ make check           # pyright + format-check + test + docs
   `override_headless_user_agent` is true (the default). Patch
   that function in tests so they do not run `chrome --version`. An explicit
   `user_agent`, `headless=False`, or `override_headless_user_agent=False`
-  skips the call.
+  skips the call. `UserAgentLookupError` is logged and the browser
+  launches with `user_agent` left unset.
 - For wait helpers that call `try_timeout`, patch
   `automation_entities.web_browser.web_browser.try_timeout` (or the module under
   test) and use `assert_try_timeout_partial` when the call is a
@@ -295,7 +296,9 @@ with automation-traverse's `docs/ci-cd.md`.
   from `chrome --version` and passes `--user-agent` on that same launch.
   The value is stored on `user_agent`. Pass `user_agent`, or set
   `override_headless_user_agent=False`, to skip this and keep Chrome's own
-  headless agent. Headed browsers keep Chrome's own agent.
+  headless agent. If the platform or Chrome version cannot be determined,
+  that error is logged and the browser launches without `--user-agent`.
+  Headed browsers keep Chrome's own agent.
 - Selenium is always mocked in unit tests; driver creation tests patch
   `webdriver` / `undetected_chromedriver`.
 - Chromedriver patching in `patcher.py` is intentional for undetected Chrome;

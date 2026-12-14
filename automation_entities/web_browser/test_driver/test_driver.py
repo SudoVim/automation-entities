@@ -1,3 +1,4 @@
+import subprocess
 import unittest
 from unittest.mock import MagicMock, call, patch
 
@@ -130,7 +131,9 @@ class TestReducedChromeUserAgent(unittest.TestCase):
         )
 
     def test_unknown_system(self) -> None:
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(
+            driver.UserAgentLookupError, "no reduced Chrome user agent for FreeBSD"
+        ):
             driver.reduced_chrome_user_agent(156, "FreeBSD")
 
     @patch("automation_entities.web_browser.driver.platform.system")
@@ -161,8 +164,29 @@ class TestChromeMajorVersion(unittest.TestCase):
     def test_missing_chrome(self, find_chrome_executable: MagicMock) -> None:
         find_chrome_executable.return_value = None
 
-        with self.assertRaises(AssertionError):
+        with self.assertRaisesRegex(
+            driver.UserAgentLookupError, "could not find a chrome executable"
+        ):
             driver.chrome_major_version()
+
+    @patch("automation_entities.web_browser.driver.Patcher.get_version_from_executable")
+    @patch("automation_entities.web_browser.driver.uc.find_chrome_executable")
+    def test_version_lookup_failure(
+        self, find_chrome_executable: MagicMock, get_version: MagicMock
+    ) -> None:
+        find_chrome_executable.return_value = "/usr/bin/google-chrome"
+        failures = (
+            subprocess.CalledProcessError(1, ["/usr/bin/google-chrome", "--version"]),
+            OSError("not executable"),
+            AssertionError("no chrome version in b''"),
+        )
+
+        for failure in failures:
+            get_version.side_effect = failure
+            with self.subTest(failure=type(failure).__name__):
+                with self.assertRaises(driver.UserAgentLookupError) as caught:
+                    driver.chrome_major_version()
+                self.assertIs(failure, caught.exception.__cause__)
 
 
 class TestHeadlessUserAgent(unittest.TestCase):

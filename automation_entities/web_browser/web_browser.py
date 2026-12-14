@@ -20,7 +20,12 @@ from selenium.webdriver.remote.webelement import WebElement
 from ..context import Context
 from ..entities import Entity, SubInteraction, describe
 from ..utils import SecretString, TimedOut, Timeout, TryAgain, try_timeout
-from .driver import Browser, create_webdriver, headless_user_agent
+from .driver import (
+    Browser,
+    UserAgentLookupError,
+    create_webdriver,
+    headless_user_agent,
+)
 
 
 class WebBrowser(Entity):
@@ -38,8 +43,10 @@ class WebBrowser(Entity):
         ``override_headless_user_agent`` is true, the first launch sends
         the reduced user agent a headed Chrome of the installed major
         would send (``Chrome/<major>.0.0.0`` and this OS's frozen platform
-        token). That value is kept for later launches. Pass a string to
-        send it unchanged. A headed browser keeps Chrome's own agent.
+        token). That value is kept for later launches. If it cannot be
+        determined, the error is logged and the browser starts without
+        ``--user-agent``. Pass a string to send it unchanged. A headed
+        browser keeps Chrome's own agent.
     :param bool headless: whether to start the browser in headless mode
     :param Optional[Sequence[str]] page_hosts: extra hosts that count as
         this site when the browser follows a redirect of ``baseurl``
@@ -152,7 +159,8 @@ class WebBrowser(Entity):
         headless browser with no ``user_agent`` is given the reduced
         headed agent before that launch when
         ``override_headless_user_agent`` is true; see the ``user_agent``
-        parameter.
+        parameter. If that lookup fails, the error is logged and the
+        browser starts without ``--user-agent``.
         ``is_started`` reports whether a driver is already held, and
         reading it does not start one.
         """
@@ -165,7 +173,11 @@ class WebBrowser(Entity):
                     and self.user_agent is None
                     and self.override_headless_user_agent
                 ):
-                    self.user_agent = headless_user_agent()
+                    try:
+                        self.user_agent = headless_user_agent()
+                    except UserAgentLookupError as exc:
+                        with self.result() as result:
+                            result.log(f"headless user agent not determined: {exc}")
 
                 driver = self._create_driver()
                 self._driver = driver
