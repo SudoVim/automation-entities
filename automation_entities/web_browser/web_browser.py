@@ -34,7 +34,8 @@ class WebBrowser(Entity):
     :param Browser browser: the browser to use
     :param Optional[str] user_data_dir: (optional) where to store user data
     :param Optional[str] user_agent: Chrome ``--user-agent`` value. When
-        this is omitted and ``headless`` is true, the first launch sends
+        this is omitted, ``headless`` is true, and
+        ``override_headless_user_agent`` is true, the first launch sends
         the reduced user agent a headed Chrome of the installed major
         would send (``Chrome/<major>.0.0.0`` and this OS's frozen platform
         token). That value is kept for later launches. Pass a string to
@@ -42,6 +43,10 @@ class WebBrowser(Entity):
     :param bool headless: whether to start the browser in headless mode
     :param Optional[Sequence[str]] page_hosts: extra hosts that count as
         this site when the browser follows a redirect of ``baseurl``
+    :param bool override_headless_user_agent: when true (the default), a
+        headless browser with no ``user_agent`` receives the reduced
+        headed agent described above. Set this to false to leave Chrome's
+        own headless agent in place.
 
     .. automethod:: debug_info
     .. automethod:: close
@@ -81,6 +86,7 @@ class WebBrowser(Entity):
     user_agent: Optional[str]
     headless: bool
     page_hosts: Tuple[str, ...]
+    override_headless_user_agent: bool
 
     _driver: Optional[WebDriver]
 
@@ -99,6 +105,7 @@ class WebBrowser(Entity):
         user_agent: Optional[str] = None,
         headless: bool = True,
         page_hosts: Optional[Sequence[str]] = None,
+        override_headless_user_agent: bool = True,
     ):
         self.baseurl = baseurl
         self.browser = browser
@@ -106,6 +113,7 @@ class WebBrowser(Entity):
         self.user_agent = user_agent
         self.headless = headless
         self.page_hosts = tuple(page_hosts or ())
+        self.override_headless_user_agent = override_headless_user_agent
 
         self._driver = None
 
@@ -129,13 +137,19 @@ class WebBrowser(Entity):
 
         The first access starts the browser and opens ``baseurl``. A
         headless browser with no ``user_agent`` is given the reduced
-        headed agent before that launch; see the ``user_agent`` parameter.
+        headed agent before that launch when
+        ``override_headless_user_agent`` is true; see the ``user_agent``
+        parameter.
         """
         if self._driver is None:
             with self.interaction():
                 self.request(f"open {self.baseurl}")
 
-                if self.headless and self.user_agent is None:
+                if (
+                    self.headless
+                    and self.user_agent is None
+                    and self.override_headless_user_agent
+                ):
                     self.user_agent = headless_user_agent()
 
                 self._driver = self._create_driver()

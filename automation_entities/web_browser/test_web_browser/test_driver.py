@@ -2,6 +2,7 @@ from unittest.mock import MagicMock, call, patch
 
 from automation_entities.web_browser.driver import reduced_chrome_user_agent
 
+from ..web_browser import WebBrowser
 from .common import WebBrowserTestCase
 
 _CHROME_UA = reduced_chrome_user_agent(131, "Linux")
@@ -40,6 +41,7 @@ class TestDriver(WebBrowserTestCase):
         )
 
         mock_headless_user_agent.assert_called_once_with()
+        self.assertTrue(self.web_browser.override_headless_user_agent)
         self.assertEqual(_CHROME_UA, self.web_browser.user_agent)
         mock_create_webdriver.assert_called_once_with(
             "chrome",
@@ -107,6 +109,32 @@ class TestDriver(WebBrowserTestCase):
         )
         mock_headless_user_agent.assert_not_called()
         self.assertIsNone(self.web_browser.user_agent)
+
+    @patch("automation_entities.web_browser.web_browser.headless_user_agent")
+    @patch("automation_entities.web_browser.web_browser.create_webdriver")
+    def test_override_headless_user_agent_false_keeps_chrome_agent(
+        self,
+        mock_create_webdriver: MagicMock,
+        mock_headless_user_agent: MagicMock,
+    ) -> None:
+        browser = WebBrowser(
+            self.context,
+            self.baseurl,
+            override_headless_user_agent=False,
+        )
+        mock_create_webdriver.return_value = self.driver
+
+        browser.driver
+
+        mock_create_webdriver.assert_called_once_with(
+            "chrome",
+            headless=True,
+            user_data_dir=None,
+            user_agent=None,
+        )
+        mock_headless_user_agent.assert_not_called()
+        self.assertIsNone(browser.user_agent)
+        self.assertFalse(browser.override_headless_user_agent)
 
     @patch("automation_entities.web_browser.web_browser.headless_user_agent")
     @patch("automation_entities.web_browser.web_browser.create_webdriver")
