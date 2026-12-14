@@ -7,9 +7,19 @@ on:
       - master
     tags:
       - "v*"
+  # The release workflow pushes with GITHUB_TOKEN, which does not start
+  # this workflow. It dispatches here instead. publish_ref selects a
+  # version prefix; an empty value publishes latest.
+  workflow_dispatch:
+    inputs:
+      publish_ref:
+        description: Tag to publish, such as v1.2.3. Leave empty to publish latest.
+        required: false
+        type: string
+        default: ""
 
 concurrency:
-  group: docs-${{ github.event.pull_request.number || github.ref }}
+  group: docs-${{ github.event.pull_request.number || inputs.publish_ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -21,6 +31,12 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v7
+        if: github.event_name != 'workflow_dispatch' || inputs.publish_ref == ''
+
+      - uses: actions/checkout@v7
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_ref != ''
+        with:
+          ref: ${{ inputs.publish_ref }}
 
       - uses: astral-sh/setup-uv@v10.4.2
         with:
@@ -34,6 +50,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
+          DISPATCH_REF: ${{ inputs.publish_ref }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
@@ -44,6 +61,16 @@ jobs:
             sed -n 's/^version = "\([^"]*\)"/\1/p' pyproject.toml | head -n 1
           }
 
+          # A dispatched release stays on master for the role, and passes
+          # the tag in publish_ref. That name, not github.ref, selects the
+          # version prefix.
+          candidate=""
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            candidate="${DISPATCH_REF:-$REF_NAME}"
+          elif [ "$REF_TYPE" = "tag" ]; then
+            candidate="$REF_NAME"
+          fi
+
           if [ "$EVENT_NAME" = "pull_request" ]; then
             if ! printf '%s\n' "$PR_NUMBER" | grep -Eq '^[0-9]+$'; then
               echo "Pull request number is missing." >&2
@@ -52,14 +79,16 @@ jobs:
             prefix="${package}/pr/${PR_NUMBER}"
             version=$(version_from_project)
             cache_control="public, max-age=60"
-          elif [ "$REF_TYPE" = "tag" ]; then
-            version="${REF_NAME#v}"
-            if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-              echo "Release tags must look like v1.2.3." >&2
-              exit 1
-            fi
+          elif printf '%s\n' "$candidate" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            version="${candidate#v}"
             prefix="${package}/${version}"
             cache_control="public, max-age=31536000, immutable"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$DISPATCH_REF" ]; then
+            echo "publish_ref must look like v1.2.3." >&2
+            exit 1
+          elif [ "$REF_TYPE" = "tag" ]; then
+            echo "Release tags must look like v1.2.3." >&2
+            exit 1
           else
             version=$(version_from_project)
             prefix="${package}/latest"
@@ -88,13 +117,21 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          DISPATCH_REF: ${{ inputs.publish_ref }}
         run: |
           set -euo pipefail
           prefix=$(cat docs-prefix.txt)
           cache_control=$(cat docs-cache-control.txt)
+          candidate=""
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            candidate="${DISPATCH_REF:-$REF_NAME}"
+          elif [ "$REF_TYPE" = "tag" ]; then
+            candidate="$REF_NAME"
+          fi
           if [ "$EVENT_NAME" = "pull_request" ]; then
             expected='^automation-entities/pr/[0-9]+$'
-          elif [ "$REF_TYPE" = "tag" ]; then
+          elif printf '%s\n' "$candidate" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
             expected='^automation-entities/[0-9]+\.[0-9]+\.[0-9]+$'
           else
             expected='^automation-entities/latest$'
