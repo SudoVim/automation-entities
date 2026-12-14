@@ -36,6 +36,9 @@ class TestFindPatchChromedriver(unittest.TestCase):
         self.patcher.find_chromedriver_executable = MagicMock(
             return_value="/usr/bin/chromedriver"
         )
+        self.patcher.get_version_from_executable = MagicMock(
+            return_value=LooseVersion("120.0.6099.109")
+        )
         self.patcher.copy_patch_chromedriver = MagicMock(
             return_value=self.patcher.executable_path
         )
@@ -70,6 +73,9 @@ class TestFindPatchChromedriver(unittest.TestCase):
         self.patcher.find_chromedriver_executable = MagicMock(
             return_value="/usr/bin/chromedriver"
         )
+        self.patcher.get_version_from_executable = MagicMock(
+            return_value=LooseVersion("119.0.6045.105")
+        )
         self.patcher.copy_patch_chromedriver = MagicMock(return_value=None)
         self.patcher.download_chromedriver = MagicMock(
             return_value=self.patcher.executable_path
@@ -79,6 +85,54 @@ class TestFindPatchChromedriver(unittest.TestCase):
             self.patcher.executable_path,
             self.patcher.find_patch_chromedriver(),
         )
+        self.patcher.download_chromedriver.assert_called_once_with()
+
+    def test_download_failure_names_browser_and_path_driver(self) -> None:
+        self.patcher.version_full = LooseVersion("120.0.6099.109")
+        self.patcher.load_versions_from_chrome = MagicMock()
+        self.patcher.is_chromedriver_installed = MagicMock(return_value=False)
+        self.patcher.find_chromedriver_executable = MagicMock(
+            return_value="/usr/bin/chromedriver"
+        )
+        self.patcher.get_version_from_executable = MagicMock(
+            return_value=LooseVersion("119.0.6045.105")
+        )
+        self.patcher.copy_patch_chromedriver = MagicMock(return_value=None)
+        download_error = OSError("no linux-arm64 chromedriver")
+        self.patcher.download_chromedriver = MagicMock(side_effect=download_error)
+
+        with self.assertRaises(RuntimeError) as caught:
+            self.patcher.find_patch_chromedriver()
+
+        self.assertEqual(
+            "no chromedriver matching browser build 120.0.6099.109: "
+            "PATH chromedriver /usr/bin/chromedriver (119.0.6045.105); "
+            "download failed: no linux-arm64 chromedriver",
+            str(caught.exception),
+        )
+        self.assertIs(download_error, caught.exception.__cause__)
+        self.patcher.download_chromedriver.assert_called_once_with()
+
+    def test_download_failure_when_path_driver_missing(self) -> None:
+        self.patcher.version_full = LooseVersion("120.0.6099.109")
+        self.patcher.load_versions_from_chrome = MagicMock()
+        self.patcher.is_chromedriver_installed = MagicMock(return_value=False)
+        self.patcher.find_chromedriver_executable = MagicMock(return_value=None)
+        self.patcher.get_version_from_executable = MagicMock()
+        download_error = OSError("network unreachable")
+        self.patcher.download_chromedriver = MagicMock(side_effect=download_error)
+
+        with self.assertRaises(RuntimeError) as caught:
+            self.patcher.find_patch_chromedriver()
+
+        self.assertEqual(
+            "no chromedriver matching browser build 120.0.6099.109: "
+            "PATH chromedriver None (None); "
+            "download failed: network unreachable",
+            str(caught.exception),
+        )
+        self.assertIs(download_error, caught.exception.__cause__)
+        self.patcher.get_version_from_executable.assert_not_called()
         self.patcher.download_chromedriver.assert_called_once_with()
 
 

@@ -24,6 +24,10 @@ class Patcher(uc.Patcher):
         """
         Find or patch chromedriver that works with the chrome/chromium version
         that's currently installed.
+
+        Raises ``RuntimeError`` when no matching driver is on ``PATH`` and
+        the download fails. The error names the browser build, the ``PATH``
+        chromedriver and its build, and the download failure.
         """
         self.load_versions_from_chrome()
 
@@ -32,15 +36,28 @@ class Patcher(uc.Patcher):
         if self.is_chromedriver_installed():
             return self.executable_path
 
-        # If we don't even have a chromedriver installed locally, perform the
-        # standard download mechanism from Google.
+        # Copy a matching chromedriver from PATH. Otherwise download one.
+        # A failed download names the browser build and whatever was on PATH.
         chromedriver_executable = self.find_chromedriver_executable()
-        if chromedriver_executable is not None and self.copy_patch_chromedriver(
-            chromedriver_executable
+        path_build = (
+            self.get_version_from_executable(chromedriver_executable)
+            if chromedriver_executable is not None
+            else None
+        )
+        if (
+            chromedriver_executable is not None
+            and self.copy_patch_chromedriver(chromedriver_executable) is not None
         ):
             return self.executable_path
 
-        return self.download_chromedriver()
+        try:
+            return self.download_chromedriver()
+        except Exception as exc:
+            raise RuntimeError(
+                f"no chromedriver matching browser build {self.version_full}: "
+                f"PATH chromedriver {chromedriver_executable} ({path_build}); "
+                f"download failed: {exc}"
+            ) from exc
 
     def load_versions_from_chrome(self) -> None:
         """
