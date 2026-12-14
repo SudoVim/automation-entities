@@ -28,6 +28,7 @@ class TestQuit(WebBrowserTestCase):
         )
 
         self.driver.quit.assert_called_once_with()
+        self.assertFalse(self.web_browser.is_started)
         self.assertIsNone(self.web_browser._driver)
         waitpid.assert_called_once_with(12345, __import__("os").WNOHANG)
 
@@ -38,6 +39,7 @@ class TestQuit(WebBrowserTestCase):
         self.web_browser.quit()
 
         self.driver.quit.assert_called_once_with()
+        self.assertFalse(self.web_browser.is_started)
         self.assertIsNone(self.web_browser._driver)
 
     @patch("automation_entities.web_browser.web_browser.create_webdriver")
@@ -48,5 +50,6 @@ class TestQuit(WebBrowserTestCase):
 
         create_webdriver.assert_not_called()
         self.driver.quit.assert_not_called()
+        self.assertFalse(self.web_browser.is_started)
         self.assertIsNone(self.web_browser._driver)
         self.assert_subcontexts([])

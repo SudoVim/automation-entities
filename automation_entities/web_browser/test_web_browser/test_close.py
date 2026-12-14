@@ -21,6 +21,7 @@ class TestClose(WebBrowserTestCase):
         )
 
         self.driver.close.assert_called_once_with()
+        self.assertFalse(self.web_browser.is_started)
 
     @patch("automation_entities.web_browser.web_browser.create_webdriver")
     def test_close_without_driver(self, create_webdriver: MagicMock) -> None:
@@ -30,5 +31,6 @@ class TestClose(WebBrowserTestCase):
 
         create_webdriver.assert_not_called()
         self.driver.close.assert_not_called()
+        self.assertFalse(self.web_browser.is_started)
         self.assertIsNone(self.web_browser._driver)
         self.assert_subcontexts([])
