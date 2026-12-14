@@ -145,6 +145,10 @@ class TestReducedChromeUserAgent(unittest.TestCase):
 
 
 class TestChromeMajorVersion(unittest.TestCase):
+    def setUp(self) -> None:
+        # Clear the process cache so each test runs its own lookup.
+        driver.chrome_major_version.cache_clear()
+
     @patch("automation_entities.web_browser.driver.Patcher.get_version_from_executable")
     @patch("automation_entities.web_browser.driver.uc.find_chrome_executable")
     def test_major_from_chrome_version(
@@ -153,6 +157,21 @@ class TestChromeMajorVersion(unittest.TestCase):
         find_chrome_executable.return_value = "/usr/bin/google-chrome"
         get_version.return_value.version = (156, 0, 7680, 50)
 
+        self.assertEqual(156, driver.chrome_major_version())
+        find_chrome_executable.assert_called_once_with()
+        get_version.assert_called_once_with("/usr/bin/google-chrome")
+
+    @patch("automation_entities.web_browser.driver.Patcher.get_version_from_executable")
+    @patch("automation_entities.web_browser.driver.uc.find_chrome_executable")
+    def test_cached_for_the_process(
+        self, find_chrome_executable: MagicMock, get_version: MagicMock
+    ) -> None:
+        find_chrome_executable.return_value = "/usr/bin/google-chrome"
+        get_version.return_value.version = (156, 0, 7680, 50)
+
+        self.assertEqual(156, driver.chrome_major_version())
+
+        get_version.return_value.version = (99, 0, 0, 0)
         self.assertEqual(156, driver.chrome_major_version())
         find_chrome_executable.assert_called_once_with()
         get_version.assert_called_once_with("/usr/bin/google-chrome")

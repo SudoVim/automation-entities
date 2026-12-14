@@ -2,6 +2,7 @@
 module containing logic for creating the selenium webdriver
 """
 
+import functools
 import platform
 from typing import Dict, Literal, Optional, Tuple
 
@@ -46,11 +47,13 @@ def reduced_chrome_user_agent(major: int, system: Optional[str] = None) -> str:
     )
 
 
+@functools.cache
 def chrome_major_version() -> int:
     """
     Major version of the installed Chrome or Chromium.
 
-    Runs ``--version`` on the discovered binary. Does not start a webdriver.
+    Runs ``--version`` on the discovered binary once per process. Does not
+    start a webdriver.
     """
     executable = uc.find_chrome_executable()
     if not executable:
