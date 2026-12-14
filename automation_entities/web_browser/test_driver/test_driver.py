@@ -165,6 +165,74 @@ class TestChromeMajorVersion(unittest.TestCase):
             driver.chrome_major_version()
 
 
+class TestUserAgentMetadata(unittest.TestCase):
+    def test_copies_client_hints(self) -> None:
+        hints = {
+            "architecture": "x86",
+            "bitness": "64",
+            "brands": [{"brand": "Chromium", "version": "157"}],
+            "formFactors": ["Desktop"],
+            "fullVersionList": [{"brand": "Chromium", "version": "157.0.8103.50"}],
+            "mobile": False,
+            "model": "",
+            "platform": "Linux",
+            "platformVersion": "",
+            "uaFullVersion": "157.0.8103.50",
+            "wow64": False,
+        }
+
+        metadata = driver.user_agent_metadata(hints)
+
+        self.assertEqual(
+            {
+                "brands": [{"brand": "Chromium", "version": "157"}],
+                "fullVersionList": [{"brand": "Chromium", "version": "157.0.8103.50"}],
+                "platform": "Linux",
+                "platformVersion": "",
+                "architecture": "x86",
+                "model": "",
+                "mobile": False,
+                "bitness": "64",
+                "wow64": False,
+                "formFactors": ["Desktop"],
+            },
+            metadata,
+        )
+        self.assertNotIn("uaFullVersion", metadata)
+        self.assertNotIn("fullVersion", metadata)
+
+    def test_omits_absent_optional_hints(self) -> None:
+        metadata = driver.user_agent_metadata(
+            {
+                "brands": [],
+                "fullVersionList": [],
+                "platform": "Windows",
+                "platformVersion": "10.0.0",
+                "architecture": "x86",
+                "model": "",
+                "mobile": False,
+                "bitness": None,
+            }
+        )
+
+        self.assertNotIn("bitness", metadata)
+        self.assertNotIn("wow64", metadata)
+        self.assertNotIn("formFactors", metadata)
+
+    def test_missing_required_hint(self) -> None:
+        with self.assertRaises(AssertionError):
+            driver.user_agent_metadata(
+                {
+                    "brands": [],
+                    "platform": "Linux",
+                    "platformVersion": "",
+                    "architecture": "x86",
+                    "model": "",
+                    "mobile": False,
+                }
+            )
+
+
 class TestHeadlessUserAgent(unittest.TestCase):
     @patch("automation_entities.web_browser.driver.chrome_major_version")
     @patch("automation_entities.web_browser.driver.platform.system")
