@@ -49,6 +49,7 @@ class WebBrowser(Entity):
         own headless agent in place.
 
     .. automethod:: debug_info
+    .. autoproperty:: is_started
     .. automethod:: close
     .. automethod:: quit
     .. automethod:: refresh
@@ -131,6 +132,18 @@ class WebBrowser(Entity):
         )
 
     @property
+    def is_started(self) -> bool:
+        """
+        True when this browser holds a driver that can be used.
+
+        Never starts a driver. False before the first launch, and false
+        again after ``close`` or ``quit``. ``close`` clears the held
+        driver and leaves the driver process running. ``quit`` stops that
+        process.
+        """
+        return self._driver is not None
+
+    @property
     def driver(self) -> WebDriver:
         """
         selenium driver object with which to interface with web client
@@ -140,8 +153,10 @@ class WebBrowser(Entity):
         headed agent before that launch when
         ``override_headless_user_agent`` is true; see the ``user_agent``
         parameter.
+        ``is_started`` reports whether a driver is already held, and
+        reading it does not start one.
         """
-        if self._driver is None:
+        if not self.is_started:
             with self.interaction():
                 self.request(f"open {self.baseurl}")
 
@@ -152,15 +167,18 @@ class WebBrowser(Entity):
                 ):
                     self.user_agent = headless_user_agent()
 
-                self._driver = self._create_driver()
+                driver = self._create_driver()
+                self._driver = driver
 
-                self._driver.set_page_load_timeout(30)
+                driver.set_page_load_timeout(30)
 
                 # FIXME: This should probably be configurable.
-                self._driver.set_window_size(1600, 900)
-                self._driver.get(self.baseurl)
+                driver.set_window_size(1600, 900)
+                driver.get(self.baseurl)
 
-        return self._driver
+        driver = self._driver
+        assert driver is not None
+        return driver
 
     def _create_driver(self) -> WebDriver:
         return create_webdriver(
@@ -176,9 +194,11 @@ class WebBrowser(Entity):
 
         Does not log. ``quit`` logs, then calls this.
         """
-        driver = self._driver
-        if driver is None:
+        if not self.is_started:
             return
+
+        driver = self._driver
+        assert driver is not None
 
         pid = driver.service.process.pid
         driver.quit()
@@ -196,9 +216,9 @@ class WebBrowser(Entity):
 
         Use ``quit`` to stop the driver and reap its process. Does nothing
         when the driver was never started. Reading ``driver`` would start
-        one.
+        one. Clears the held driver, so ``is_started`` is false afterward.
         """
-        if self._driver is None:
+        if not self.is_started:
             return
 
         with self.interaction():
@@ -213,8 +233,9 @@ class WebBrowser(Entity):
         ``close`` only closes the current window. Does nothing when the
         driver was never started, so a ``finally`` block can call ``quit``
         after a failed launch. Reading ``driver`` would start one.
+        ``is_started`` is false afterward.
         """
-        if self._driver is None:
+        if not self.is_started:
             return
 
         with self.interaction():
