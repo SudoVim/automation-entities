@@ -66,8 +66,8 @@ def headless_user_agent() -> str:
 
     Headless Chrome sends this same string with ``HeadlessChrome`` where
     headed Chrome sends ``Chrome``. ``WebBrowser`` passes the returned
-    value as ``--user-agent`` when headless mode is on and no user agent
-    was given.
+    value as ``--user-agent`` when headless mode is on, no user agent
+    was given, and ``override_headless_user_agent`` is true.
     """
     return reduced_chrome_user_agent(chrome_major_version())
 
