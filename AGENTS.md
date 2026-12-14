@@ -261,6 +261,7 @@ Do not retry a programming error or an unexpected 4xx. Do not pass
 
 - `master` publishes `https://docs.sudovim.net/automation-entities/latest/`.
 - A tag `v<major>.<minor>.<patch>` publishes `https://docs.sudovim.net/automation-entities/<version>/` and leaves older versions in place.
+- The release workflow dispatches those two publishes after it pushes the tag. That push uses `GITHUB_TOKEN`, and GitHub does not start other workflows from that token, so the tag push by itself does not update the site. `workflow_dispatch` input `publish_ref` (`v1.2.3`) selects the version prefix. An empty input publishes `latest`.
 - A pull request from this repository publishes `https://docs.sudovim.net/automation-entities/pr/<number>/`. That prefix expires after 30 days and sends `X-Robots-Tag: noindex`. `latest` and release pages do not.
 - `master` and release tags assume `arn:aws:iam::557423447832:role/docs-automation-entities`. Pull requests assume `arn:aws:iam::557423447832:role/docs-automation-entities-preview`, which can write only the `pr/` prefix. The bucket name and distribution id come from the `PackageDocs` stack outputs.
 - Dependabot and pull requests from forks still build the docs. They skip the publish. The workflow no longer reads `NETLIFY_SITE_ID` or `NETLIFY_AUTH_TOKEN`.
