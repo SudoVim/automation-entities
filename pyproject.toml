@@ -33,6 +33,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/SudoVim/automation-entities"
+Documentation = "https://docs.sudovim.net/automation-entities/latest/"
 Issues = "https://github.com/SudoVim/automation-entities/issues"
 
 [tool.setuptools]

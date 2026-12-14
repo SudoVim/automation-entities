@@ -247,7 +247,7 @@ Do not retry a programming error or an unexpected 4xx. Do not pass
   docstrings) over hand-duplicating APIs.
 - Do not add an in-page ``.. contents::`` directive. The HTML theme is Furo,
   which already builds a page TOC in the sidebar. A manual contents block
-  renders as a red ERROR on the Netlify preview (and in local HTML). Rely on
+  renders as a red ERROR on the published preview and in local HTML. Rely on
   headings and the sidebar; do not use the Furo escape-hatch class unless a
   human asks for an in-page TOC.
 - After doc edits, run `make docs` and fix Sphinx warnings you introduce.
@@ -257,7 +257,14 @@ Do not retry a programming error or an unexpected 4xx. Do not pass
 
 ## Docs hosting
 
-`.github/workflows/docs.yml` publishes the Sphinx HTML to Netlify. A pull request gets a preview at `pr-<number>--lively-croissant-4898fa.netlify.app`. That address stays up. Netlify keeps the latest deploy for the preview and deletes older deploys after 30 days. A push to `master` publishes https://lively-croissant-4898fa.netlify.app. The site sends `X-Robots-Tag: noindex`. The site id and auth token are GitHub secrets `NETLIFY_SITE_ID` and `NETLIFY_AUTH_TOKEN`. Dependabot pull requests still build the docs, and they skip the preview because those runs cannot read Actions secrets.
+`.github/workflows/docs.yml` builds the Sphinx HTML and syncs it to the `PackageDocs` stack in `SudoVim/infra`, served at `https://docs.sudovim.net`.
+
+- `master` publishes `https://docs.sudovim.net/automation-entities/latest/`.
+- A tag `v<major>.<minor>.<patch>` publishes `https://docs.sudovim.net/automation-entities/<version>/` and leaves older versions in place.
+- A pull request from this repository publishes `https://docs.sudovim.net/automation-entities/pr/<number>/`. That prefix expires after 30 days and sends `X-Robots-Tag: noindex`. `latest` and release pages do not.
+- `master` and release tags assume `arn:aws:iam::557423447832:role/docs-automation-entities`. Pull requests assume `arn:aws:iam::557423447832:role/docs-automation-entities-preview`, which can write only the `pr/` prefix. The bucket name and distribution id come from the `PackageDocs` stack outputs.
+- Dependabot and pull requests from forks still build the docs. They skip the publish. The workflow no longer reads `NETLIFY_SITE_ID` or `NETLIFY_AUTH_TOKEN`.
+- Do not bump the package version for a docs-host change. The site has to exist before this workflow can publish; a missing role fails the job.
 
 ## Notes
 
