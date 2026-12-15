@@ -6,6 +6,8 @@ This is the sequence used to ship 1.1.0. It is a starting point. Change it when 
 
 A feature pull request leaves the version at the last release. `.github/workflows/publish.yml` bumps `pyproject.toml`, `.bumpversion.cfg`, and `uv.lock`, tags `v<new>`, and publishes.
 
+[automation-traverse pull request #54](https://github.com/SudoVim/automation-traverse/pull/54) records that repository's sequence in `docs/release-process.md`. The operator steps are the same. This repository uploads to PyPI before it pushes the tag.
+
 ## Choose the bump
 
 The last release is the git tag, the GitHub Release, and `version` in `pyproject.toml` and `.bumpversion.cfg`. Those should match before a release starts.

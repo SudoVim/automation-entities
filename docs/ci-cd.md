@@ -17,7 +17,7 @@ Pinned actions: `actions/checkout@v7`, `astral-sh/setup-uv@v10.4.2`, `aws-action
 
 ## Release
 
-The operator sequence (test plan, run, merge, dispatch, verify) is in [release-process.md](release-process.md). automation-traverse does not have that page.
+The operator sequence (test plan, run, merge, dispatch, verify) is in [release-process.md](release-process.md). automation-traverse records its sequence in [pull request #54](https://github.com/SudoVim/automation-traverse/pull/54).
 
 `publish.yml` uses Python 3.10.
 
