@@ -119,4 +119,5 @@ That preview is removed after 30 days.
 A release tag `v<version>` publishes
 `https://docs.sudovim.net/automation-entities/<version>/`
 (for example [1.0.6](https://docs.sudovim.net/automation-entities/1.0.6/)).
+Cutting a release follows [`docs/release-process.md`](docs/release-process.md).
 Agent-oriented contribution notes are in [`AGENTS.md`](AGENTS.md).

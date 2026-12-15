@@ -24,6 +24,7 @@ extending `Entity` / `WebBrowser` / `RestEntity` over calling selenium or
 | `*.rst` next to modules | Sphinx docs; root `index.rst` + `docs/conf.py` |
 | `examples.rst` | Hub for example usage; pages live in `examples/` |
 | `docs/ci-cd.md` | CI/CD notes shared with automation-traverse |
+| `docs/release-process.md` | Operator sequence for cutting a release |
 
 ## Domain model
 
@@ -270,7 +271,9 @@ Do not retry a programming error or an unexpected 4xx. Do not pass
 sibling with matching CI/CD (GitHub Actions, uv, PyPI, Dependabot, and docs
 on `docs.sudovim.net`). How this repo's workflows, release, and publishing
 work, including fixes and current differences, is in
-[`docs/ci-cd.md`](docs/ci-cd.md).
+[`docs/ci-cd.md`](docs/ci-cd.md). The steps for cutting a release
+(test plan, run, merge, dispatch, verify) are in
+[`docs/release-process.md`](docs/release-process.md).
 
 When you change CI/CD here, check whether automation-traverse needs the same
 change and flag it to Michael. Keep [`docs/ci-cd.md`](docs/ci-cd.md) aligned
