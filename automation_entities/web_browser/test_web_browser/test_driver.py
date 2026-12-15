@@ -6,6 +6,7 @@ from automation_entities.web_browser.driver import (
     user_agent_metadata,
 )
 
+from ..web_browser import WebBrowser
 from .common import WebBrowserTestCase
 
 _CHROME_UA = reduced_chrome_user_agent(131, "Linux")
@@ -74,6 +75,7 @@ class TestDriver(WebBrowserTestCase):
         )
 
         mock_headless_user_agent.assert_called_once_with()
+        self.assertTrue(self.web_browser.override_headless_user_agent)
         self.assertEqual(_CHROME_UA, self.web_browser.user_agent)
         mock_create_webdriver.assert_called_once_with(
             "chrome",
@@ -174,6 +176,35 @@ class TestDriver(WebBrowserTestCase):
 
     @patch("automation_entities.web_browser.web_browser.headless_user_agent")
     @patch("automation_entities.web_browser.web_browser.create_webdriver")
+    def test_override_headless_user_agent_false_keeps_chrome_agent(
+        self,
+        mock_create_webdriver: MagicMock,
+        mock_headless_user_agent: MagicMock,
+    ) -> None:
+        browser = WebBrowser(
+            self.context,
+            self.baseurl,
+            override_headless_user_agent=False,
+        )
+        mock_create_webdriver.return_value = self.driver
+
+        browser.driver
+
+        mock_create_webdriver.assert_called_once_with(
+            "chrome",
+            headless=True,
+            user_data_dir=None,
+            user_agent=None,
+        )
+        mock_headless_user_agent.assert_not_called()
+        self.assertIsNone(browser.user_agent)
+        self.assertFalse(browser.override_headless_user_agent)
+        self.assertFalse(browser._override_user_agent_with_cdp)
+        self.driver.execute_cdp_cmd.assert_not_called()
+        self.driver.get.assert_called_once_with("https://example.com")
+
+    @patch("automation_entities.web_browser.web_browser.headless_user_agent")
+    @patch("automation_entities.web_browser.web_browser.create_webdriver")
     def test_explicit_user_agent_skips_reduced_agent(
         self,
         mock_create_webdriver: MagicMock,
@@ -235,28 +266,72 @@ class TestDriver(WebBrowserTestCase):
         second.execute_cdp_cmd.assert_called_once_with(*override.args)
         waitpid.assert_called_once_with(222, __import__("os").WNOHANG)
 
+    @patch("automation_entities.web_browser.web_browser.os.waitpid")
     @patch("automation_entities.web_browser.web_browser.headless_user_agent")
     @patch("automation_entities.web_browser.web_browser.create_webdriver")
-    def test_missing_client_hints_raise(
+    def test_client_hint_failure_does_not_keep_driver(
+        self,
+        mock_create_webdriver: MagicMock,
+        mock_headless_user_agent: MagicMock,
+        waitpid: MagicMock,
+    ) -> None:
+        self.web_browser._driver = None
+        self.driver.service = MagicMock()
+        self.driver.service.process.pid = 321
+        mock_create_webdriver.return_value = self.driver
+        mock_headless_user_agent.return_value = _CHROME_UA
+        self.driver.current_window_handle = "main"
+        self.driver.execute_async_script.return_value = {"error": "missing"}
+
+        with self.assertRaisesRegex(
+            AssertionError, "could not read headless Chrome client hints"
+        ):
+            self.web_browser.driver
+
+        self.assertFalse(self.web_browser.is_started)
+        self.assertEqual(
+            [call("chrome://version/")],
+            self.driver.get.call_args_list,
+        )
+        self.driver.execute_cdp_cmd.assert_not_called()
+        self.driver.quit.assert_called_once_with()
+        waitpid.assert_called_once_with(321, __import__("os").WNOHANG)
+
+        self.driver.execute_async_script.return_value = _HINTS
+        self.web_browser.driver
+
+        self.assertTrue(self.web_browser.is_started)
+        self.assertEqual(_CHROME_UA, self.web_browser.user_agent)
+        self.assertIn(call("https://example.com"), self.driver.get.call_args_list)
+        self.driver.execute_cdp_cmd.assert_called_once()
+        mock_headless_user_agent.assert_called_once_with()
+
+    @patch("automation_entities.web_browser.web_browser.headless_user_agent")
+    @patch("automation_entities.web_browser.web_browser.create_webdriver")
+    def test_missing_user_agent_skips_cdp_override(
         self,
         mock_create_webdriver: MagicMock,
         mock_headless_user_agent: MagicMock,
     ) -> None:
         self.web_browser._driver = None
         mock_create_webdriver.return_value = self.driver
-        mock_headless_user_agent.return_value = _CHROME_UA
-        self.driver.current_window_handle = "main"
-        self.driver.execute_async_script.return_value = {"error": "missing"}
+        mock_headless_user_agent.return_value = None
 
-        with self.assertRaises(AssertionError):
-            self.web_browser.driver
+        self.web_browser.driver
 
-        self.assertEqual(
-            [call("chrome://version/")],
-            self.driver.get.call_args_list,
+        mock_headless_user_agent.assert_called_once_with()
+        self.assertIsNone(self.web_browser.user_agent)
+        self.assertFalse(self.web_browser._override_user_agent_with_cdp)
+        self.assertTrue(self.web_browser.is_started)
+        mock_create_webdriver.assert_called_once_with(
+            "chrome",
+            headless=True,
+            user_data_dir=None,
+            user_agent=None,
         )
         self.driver.execute_cdp_cmd.assert_not_called()
-        self.driver.close.assert_called_once_with()
+        self.driver.switch_to.new_window.assert_not_called()
+        self.driver.get.assert_called_once_with("https://example.com")
 
     @patch("automation_entities.web_browser.web_browser.headless_user_agent")
     @patch("automation_entities.web_browser.web_browser.create_webdriver")

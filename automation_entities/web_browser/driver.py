@@ -67,8 +67,9 @@ def headless_user_agent() -> str:
     Headless Chrome sends this same string with ``HeadlessChrome`` where
     headed Chrome sends ``Chrome``. ``WebBrowser`` applies the returned
     value with ``Emulation.setUserAgentOverride`` when headless mode is
-    on and no user agent was given. It does not pass the string as
-    ``--user-agent``, which drops the full-version client hints.
+    on, no user agent was given, and ``override_headless_user_agent`` is
+    true. It does not pass the string as ``--user-agent``, which drops
+    the full-version client hints.
     """
     return reduced_chrome_user_agent(chrome_major_version())
 
