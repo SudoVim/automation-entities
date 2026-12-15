@@ -63,10 +63,10 @@ make check           # pyright + format-check + test + docs
   `Emulation.setUserAgentOverride`. Patch `headless_user_agent` so tests do
   not run `chrome --version`, and give the driver mock a hints dict. An
   explicit `user_agent`, `headless=False`, or
-  `override_headless_user_agent=False` skips this. If the lookup returns no
-  agent, the CDP override stays off. The same override is applied again
-  when `switch_to.window` / `new_window` runs or the current window handle
-  changes.
+  `override_headless_user_agent=False` skips this. A `UserAgentLookupError`
+  is logged, `user_agent` stays unset, and the CDP override stays off. The
+  same override is applied again when `switch_to.window` / `new_window`
+  runs or the current window handle changes.
 - For wait helpers that call `try_timeout`, patch
   `automation_entities.web_browser.web_browser.try_timeout` (or the module under
   test) and use `assert_try_timeout_partial` when the call is a
@@ -306,11 +306,11 @@ with automation-traverse's `docs/ci-cd.md`.
   again on `switch_to.window` / `new_window` and on the next `driver`
   access if the current handle does not have it yet. Pass `user_agent`, or
   set `override_headless_user_agent=False`, to skip this and keep Chrome's
-  own headless agent. If the lookup leaves `user_agent` unset, the CDP
-  override stays off. Headed browsers keep Chrome's own agent.
-  `raw_request` reads `navigator.userAgent` after that override is in
-  place for the current tab. `is_started` is true only after a launch that
-  opened `baseurl`.
+  own headless agent. If the lookup fails, the error is logged and
+  `user_agent` stays unset, so the CDP override stays off. Headed browsers
+  keep Chrome's own agent. `raw_request` reads `navigator.userAgent` after
+  that override is in place for the current tab. `is_started` is true only
+  after a launch that opened `baseurl`.
 - Selenium is always mocked in unit tests; driver creation tests patch
   `webdriver` / `undetected_chromedriver`.
 - Chromedriver patching in `patcher.py` is intentional for undetected Chrome;

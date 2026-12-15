@@ -31,7 +31,13 @@ from selenium.webdriver.remote.webelement import WebElement
 from ..context import Context
 from ..entities import Entity, SubInteraction, describe
 from ..utils import SecretString, TimedOut, Timeout, TryAgain, try_timeout
-from .driver import Browser, create_webdriver, headless_user_agent, user_agent_metadata
+from .driver import (
+    Browser,
+    UserAgentLookupError,
+    create_webdriver,
+    headless_user_agent,
+    user_agent_metadata,
+)
 
 # navigator.userAgentData is missing on the initial data:, document.
 # chrome://version exposes it, including the full version list.
@@ -83,12 +89,12 @@ class WebBrowser(Entity):
         including that browser's client hints so the full version list
         stays populated. ``--user-agent`` is not used for that default;
         it blanks those hints. If the reduced agent cannot be determined,
-        ``user_agent`` stays unset and Chrome's own agent is left in
-        place. Pass a string to send it unchanged as ``--user-agent``.
-        A headed browser keeps Chrome's own agent. The override is per
-        tab, so it is applied again when the driver switches to a tab
-        or window. A page that loads a new tab before that switch can
-        still send ``HeadlessChrome`` on those requests.
+        the error is logged, ``user_agent`` stays unset, and Chrome's own
+        agent is left in place. Pass a string to send it unchanged as
+        ``--user-agent``. A headed browser keeps Chrome's own agent. The
+        override is per tab, so it is applied again when the driver
+        switches to a tab or window. A page that loads a new tab before
+        that switch can still send ``HeadlessChrome`` on those requests.
     :param bool headless: whether to start the browser in headless mode
     :param Optional[Sequence[str]] page_hosts: extra hosts that count as
         this site when the browser follows a redirect of ``baseurl``
@@ -208,7 +214,9 @@ class WebBrowser(Entity):
         headed agent after that browser starts when
         ``override_headless_user_agent`` is true; see the ``user_agent``
         parameter. A later access applies that override again when the
-        current tab or window does not have it yet.
+        current tab or window does not have it yet. If that lookup
+        fails, the error is logged and Chrome's own agent is left in
+        place.
         ``is_started`` reports whether a driver is already held, and
         reading it does not start one.
         """
@@ -230,7 +238,11 @@ class WebBrowser(Entity):
                 and self.user_agent is None
                 and self.override_headless_user_agent
             ):
-                self.user_agent = headless_user_agent()
+                try:
+                    self.user_agent = headless_user_agent()
+                except UserAgentLookupError as exc:
+                    with self.result() as result:
+                        result.log(f"headless user agent not determined: {exc}")
                 # A lookup that leaves user_agent unset must not enable CDP.
                 if self.user_agent is not None:
                     self._override_user_agent_with_cdp = True

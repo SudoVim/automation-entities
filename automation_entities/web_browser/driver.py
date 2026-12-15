@@ -4,6 +4,7 @@ module containing logic for creating the selenium webdriver
 
 import functools
 import platform
+import subprocess
 from typing import Any, Dict, Literal, Mapping, Optional, Tuple
 
 import undetected_chromedriver as uc
@@ -13,6 +14,17 @@ from selenium.webdriver.remote.webdriver import WebDriver
 from .patcher import Patcher
 
 Browser = Literal["chrome", "undetected-chrome"]
+
+
+class UserAgentLookupError(Exception):
+    """
+    The reduced Chrome user agent could not be determined.
+
+    Raised when this OS has no frozen platform token, Chrome cannot be
+    found, or ``--version`` cannot be read. ``WebBrowser`` logs this,
+    leaves ``user_agent`` unset, and launches with Chrome's own agent.
+    """
+
 
 # Frozen platform tokens from Chrome's reduced user agent. The major version
 # is the only field that changes: Chrome/<major>.0.0.0.
@@ -31,7 +43,7 @@ def reduced_chrome_user_agent(major: int, system: Optional[str] = None) -> str:
     ``X11; Linux x86_64``, ``Macintosh; Intel Mac OS X 10_15_7``, or
     ``Windows NT 10.0; Win64; x64``. *system* is a ``platform.system()``
     value (``Linux``, ``Darwin``, or ``Windows``). The default is this
-    machine.
+    machine. Any other value raises :class:`UserAgentLookupError`.
     """
     if system is None:
         system = platform.system()
@@ -39,7 +51,9 @@ def reduced_chrome_user_agent(major: int, system: Optional[str] = None) -> str:
     try:
         platform_token = _CHROME_PLATFORM[system]
     except KeyError:
-        raise ValueError(f"no reduced Chrome user agent for {system}") from None
+        raise UserAgentLookupError(
+            f"no reduced Chrome user agent for {system}"
+        ) from None
 
     return (
         f"Mozilla/5.0 ({platform_token}) AppleWebKit/537.36 "
@@ -53,13 +67,18 @@ def chrome_major_version() -> int:
     Major version of the installed Chrome or Chromium.
 
     Runs ``--version`` on the discovered binary once per process. Does not
-    start a webdriver.
+    start a webdriver. Raises :class:`UserAgentLookupError` when Chrome
+    cannot be found or ``--version`` cannot be read.
     """
     executable = uc.find_chrome_executable()
     if not executable:
-        raise AssertionError("could not find a chrome executable")
+        raise UserAgentLookupError("could not find a chrome executable")
 
-    version = Patcher.get_version_from_executable(executable)
+    try:
+        version = Patcher.get_version_from_executable(executable)
+    except (AssertionError, OSError, subprocess.SubprocessError) as exc:
+        raise UserAgentLookupError(str(exc)) from exc
+
     return version[0]
 
 
@@ -72,7 +91,8 @@ def headless_user_agent() -> str:
     value with ``Emulation.setUserAgentOverride`` when headless mode is
     on, no user agent was given, and ``override_headless_user_agent`` is
     true. It does not pass the string as ``--user-agent``, which drops
-    the full-version client hints.
+    the full-version client hints. Raises :class:`UserAgentLookupError`
+    when the platform or Chrome version cannot be determined.
     """
     return reduced_chrome_user_agent(chrome_major_version())
 

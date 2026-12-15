@@ -2,6 +2,7 @@ from typing import Optional
 from unittest.mock import MagicMock, call, patch
 
 from automation_entities.web_browser.driver import (
+    UserAgentLookupError,
     reduced_chrome_user_agent,
     user_agent_metadata,
 )
@@ -173,6 +174,58 @@ class TestDriver(WebBrowserTestCase):
         self.assertIsNone(self.web_browser.user_agent)
         self.driver.execute_cdp_cmd.assert_not_called()
         self.driver.switch_to.new_window.assert_not_called()
+
+    @patch("automation_entities.web_browser.web_browser.headless_user_agent")
+    @patch("automation_entities.web_browser.web_browser.create_webdriver")
+    def test_user_agent_lookup_failure_launches_without_override(
+        self,
+        mock_create_webdriver: MagicMock,
+        mock_headless_user_agent: MagicMock,
+    ) -> None:
+        self.web_browser._driver = None
+        mock_create_webdriver.return_value = self.driver
+        mock_headless_user_agent.side_effect = UserAgentLookupError(
+            "no reduced Chrome user agent for FreeBSD"
+        )
+
+        self.web_browser.driver
+
+        self.assertIsNone(self.web_browser.user_agent)
+        self.assertFalse(self.web_browser._override_user_agent_with_cdp)
+        self.assertTrue(self.web_browser.is_started)
+        mock_headless_user_agent.assert_called_once_with()
+        mock_create_webdriver.assert_called_once_with(
+            "chrome",
+            headless=True,
+            user_data_dir=None,
+            user_agent=None,
+        )
+        self.driver.execute_cdp_cmd.assert_not_called()
+        self.driver.switch_to.new_window.assert_not_called()
+        self.driver.set_page_load_timeout.assert_called_once_with(30)
+        self.driver.set_window_size.assert_called_once_with(1600, 900)
+        self.driver.get.assert_called_once_with("https://example.com")
+        self.assert_subcontexts(
+            [
+                {
+                    "message": "WebBrowser https://example.com:",
+                    "subcontexts": [
+                        {
+                            "message": "<<< open https://example.com",
+                            "subcontexts": [
+                                {
+                                    "message": ">>>",
+                                    "log_messages": [
+                                        "headless user agent not determined: "
+                                        "no reduced Chrome user agent for FreeBSD",
+                                    ],
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ]
+        )
 
     @patch("automation_entities.web_browser.web_browser.headless_user_agent")
     @patch("automation_entities.web_browser.web_browser.create_webdriver")

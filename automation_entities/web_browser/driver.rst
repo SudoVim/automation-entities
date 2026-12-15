@@ -12,6 +12,11 @@ Types
 .. autodata:: Browser
     :annotation: = Literal["chrome", "undetected-chrome"]
 
+Exceptions
+==========
+
+.. autoexception:: UserAgentLookupError
+
 Functions
 =========
 
