@@ -1,11 +1,24 @@
+import json
 import os
 import re
 import shutil
 import subprocess
+import zipfile
 from typing import Optional, Tuple
+from urllib.error import URLError
 
 import undetected_chromedriver as uc
 from undetected_chromedriver.patcher import IS_POSIX
+
+# urllib failures, a bad archive, and a milestone JSON with no build for this
+# browser. A failed binary patch raises AssertionError and is left alone.
+_DOWNLOAD_FAILURES = (
+    OSError,
+    URLError,
+    zipfile.BadZipFile,
+    json.JSONDecodeError,
+    KeyError,
+)
 
 # Google Chrome prints "Google Chrome <version>". ChromeDriver prints
 # "ChromeDriver <version> (...)". The version is the first dotted quad, not
@@ -23,6 +36,11 @@ class Patcher(uc.Patcher):
         """
         Find or patch chromedriver that works with the chrome/chromium version
         that's currently installed.
+
+        Raises ``RuntimeError`` when no matching driver is on ``PATH`` and
+        the download fails. The error names the browser build, the ``PATH``
+        chromedriver and its build, and the download failure. Versions are
+        dotted, including when they are tuples of ints.
         """
         self.load_versions_from_chrome()
 
@@ -31,15 +49,31 @@ class Patcher(uc.Patcher):
         if self.is_chromedriver_installed():
             return self.executable_path
 
-        # If we don't even have a chromedriver installed locally, perform the
-        # standard download mechanism from Google.
+        # Copy a matching chromedriver from PATH. Otherwise download one.
+        # The PATH build is read only after a failed download, so a copy that
+        # succeeds does not pay for an extra ``--version``.
         chromedriver_executable = self.find_chromedriver_executable()
-        if chromedriver_executable is not None and self.copy_patch_chromedriver(
-            chromedriver_executable
+        if (
+            chromedriver_executable is not None
+            and self.copy_patch_chromedriver(chromedriver_executable) is not None
         ):
             return self.executable_path
 
-        return self.download_chromedriver()
+        try:
+            return self.download_chromedriver()
+        except _DOWNLOAD_FAILURES as exc:
+            path_build = (
+                self.get_version_from_executable(chromedriver_executable)
+                if chromedriver_executable is not None
+                else None
+            )
+            browser_build = _format_chrome_version(self.version_full)
+            path_label = _format_chrome_version(path_build)
+            raise RuntimeError(
+                f"no chromedriver matching browser build {browser_build}: "
+                f"PATH chromedriver {chromedriver_executable} ({path_label}); "
+                f"download failed: {exc}"
+            ) from exc
 
     def load_versions_from_chrome(self) -> None:
         """
@@ -139,6 +173,20 @@ class Patcher(uc.Patcher):
                 return os.path.normpath(candidate)
 
         return None
+
+
+def _format_chrome_version(version: object) -> str:
+    """Dotted Chrome version for an error message.
+
+    ``LooseVersion`` stringifies to ``120.0.6099.109``. A tuple of ints
+    stringifies to ``(120, 0, 6099, 109)``, so tuples are joined here.
+    ``None`` stays ``None`` when no driver was on ``PATH``.
+    """
+    if version is None:
+        return "None"
+    if isinstance(version, tuple):
+        return ".".join(str(part) for part in version)
+    return str(version).strip()
 
 
 def _version_parts(version: object) -> Tuple[int, ...]:
