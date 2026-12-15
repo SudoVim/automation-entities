@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 from automation_entities.web_browser.driver import reduced_chrome_user_agent
 
 from .common import WebBrowserTestCase
+from .test_driver import _prepare_client_hints
 
 _CHROME_UA = reduced_chrome_user_agent(131, "Linux")
 
@@ -37,6 +38,7 @@ class TestIsStarted(WebBrowserTestCase):
         self.web_browser._driver = None
         mock_create_webdriver.return_value = self.driver
         mock_headless_user_agent.return_value = _CHROME_UA
+        _prepare_client_hints(self.driver)
 
         self.assertFalse(self.web_browser.is_started)
         self.web_browser.driver
@@ -46,7 +48,7 @@ class TestIsStarted(WebBrowserTestCase):
             "chrome",
             headless=True,
             user_data_dir=None,
-            user_agent=_CHROME_UA,
+            user_agent=None,
         )
 
         self.assertTrue(self.web_browser.is_started)
