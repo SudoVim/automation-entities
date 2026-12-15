@@ -23,6 +23,7 @@ extending `Entity` / `WebBrowser` / `RestEntity` over calling selenium or
 | `automation_entities/test_*` | Co-located unit tests (same pattern under `web_browser/`) |
 | `*.rst` next to modules | Sphinx docs; root `index.rst` + `docs/conf.py` |
 | `examples.rst` | Hub for example usage; pages live in `examples/` |
+| `docs/ci-cd.md` | CI/CD notes shared with automation-traverse |
 
 ## Domain model
 
@@ -55,9 +56,17 @@ make check           # pyright + format-check + test + docs
 - Assert logged interactions with `assert_subcontexts([...])` when the code
   under test uses `interaction` / `request` / `result`.
 - A headless `WebBrowser` with no `user_agent` calls `headless_user_agent()`
-  before `create_webdriver` and passes the result as `user_agent`. Patch
-  that function in tests so they do not run `chrome --version`. An explicit
-  `user_agent`, or `headless=False`, skips the call.
+  before `create_webdriver` when `override_headless_user_agent` is true (the
+  default). It does not pass that string as `user_agent`. After launch it
+  reads client hints from a throwaway `chrome://version/` tab
+  (`execute_async_script`) and applies the string with
+  `Emulation.setUserAgentOverride`. Patch `headless_user_agent` so tests do
+  not run `chrome --version`, and give the driver mock a hints dict. An
+  explicit `user_agent`, `headless=False`, or
+  `override_headless_user_agent=False` skips this. If the lookup returns no
+  agent, the CDP override stays off. The same override is applied again
+  when `switch_to.window` / `new_window` runs or the current window handle
+  changes.
 - For wait helpers that call `try_timeout`, patch
   `automation_entities.web_browser.web_browser.try_timeout` (or the module under
   test) and use `assert_try_timeout_partial` when the call is a
@@ -255,6 +264,18 @@ Do not retry a programming error or an unexpected 4xx. Do not pass
   routine and the `try_timeout` reference under `examples/`. Agent overview:
   this file.
 
+## CI/CD
+
+[automation-traverse](https://github.com/SudoVim/automation-traverse) is a
+sibling with matching CI/CD (GitHub Actions, uv, PyPI, Dependabot, and docs
+on `docs.sudovim.net`). How this repo's workflows, release, and publishing
+work, including fixes and current differences, is in
+[`docs/ci-cd.md`](docs/ci-cd.md).
+
+When you change CI/CD here, check whether automation-traverse needs the same
+change and flag it to Michael. Keep [`docs/ci-cd.md`](docs/ci-cd.md) aligned
+with automation-traverse's `docs/ci-cd.md`.
+
 ## Docs hosting
 
 `.github/workflows/docs.yml` builds the Sphinx HTML and syncs it to the `PackageDocs` stack in `SudoVim/infra`, served at `https://docs.sudovim.net`.
@@ -274,11 +295,22 @@ Do not retry a programming error or an unexpected 4xx. Do not pass
   immediately when no driver was started, so a `finally` block does not
   launch a browser after a failed start.
 - Headless Chrome's default user agent contains `HeadlessChrome`. When
-  `user_agent` is omitted, the first `driver` access builds the reduced
+  `user_agent` is omitted and `override_headless_user_agent` is true (the
+  default), the first `driver` access builds the reduced
   headed string (`Chrome/<major>.0.0.0` and the frozen platform token)
-  from `chrome --version` and passes `--user-agent` on that same launch.
-  The value is stored on `user_agent`. Pass `user_agent` to skip this.
-  Headed browsers keep Chrome's own agent.
+  from `chrome --version` and stores it on `user_agent`. It does not pass
+  `--user-agent` (that blanks `Sec-CH-UA-Full-Version-List`). After launch
+  it reads `navigator.userAgentData` from a throwaway `chrome://version/`
+  tab and applies the string with `Emulation.setUserAgentOverride` plus
+  that metadata. The command is per target, so a new tab or window gets it
+  again on `switch_to.window` / `new_window` and on the next `driver`
+  access if the current handle does not have it yet. Pass `user_agent`, or
+  set `override_headless_user_agent=False`, to skip this and keep Chrome's
+  own headless agent. If the lookup leaves `user_agent` unset, the CDP
+  override stays off. Headed browsers keep Chrome's own agent.
+  `raw_request` reads `navigator.userAgent` after that override is in
+  place for the current tab. `is_started` is true only after a launch that
+  opened `baseurl`.
 - Selenium is always mocked in unit tests; driver creation tests patch
   `webdriver` / `undetected_chromedriver`.
 - Chromedriver patching in `patcher.py` is intentional for undetected Chrome;

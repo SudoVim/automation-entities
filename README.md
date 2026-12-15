@@ -112,9 +112,11 @@ Sphinx sources live next to the modules (sibling `*.rst` files) with a root
 `examples/`. Build with `make docs`,
 then open `docs/build/index.html`.
 Pull requests from this repository publish a preview at
-https://docs.sudovim.net/automation-entities/pr/<number>/.
+`https://docs.sudovim.net/automation-entities/pr/<number>/`.
 That preview is removed after 30 days.
-`master` publishes https://docs.sudovim.net/automation-entities/latest/.
+`master` publishes the
+[latest documentation](https://docs.sudovim.net/automation-entities/latest/).
 A release tag `v<version>` publishes
-https://docs.sudovim.net/automation-entities/<version>/.
+`https://docs.sudovim.net/automation-entities/<version>/`
+(for example [1.0.6](https://docs.sudovim.net/automation-entities/1.0.6/)).
 Agent-oriented contribution notes are in [`AGENTS.md`](AGENTS.md).

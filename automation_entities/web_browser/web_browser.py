@@ -5,7 +5,18 @@ the web browser itself
 import functools
 import os
 import urllib.parse
-from typing import Any, Callable, Iterator, List, NamedTuple, Optional, Sequence, Tuple
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterator,
+    List,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+)
 
 import requests
 from selenium.common.exceptions import (
@@ -20,7 +31,37 @@ from selenium.webdriver.remote.webelement import WebElement
 from ..context import Context
 from ..entities import Entity, SubInteraction, describe
 from ..utils import SecretString, TimedOut, Timeout, TryAgain, try_timeout
-from .driver import Browser, create_webdriver, headless_user_agent
+from .driver import Browser, create_webdriver, headless_user_agent, user_agent_metadata
+
+# navigator.userAgentData is missing on the initial data:, document.
+# chrome://version exposes it, including the full version list.
+_CHROME_VERSION_URL = "chrome://version/"
+
+# mobile and brands are low-entropy; requesting them keeps the CDP
+# metadata complete when a browser omits unsolicited fields.
+_USER_AGENT_CLIENT_HINTS: Tuple[str, ...] = (
+    "architecture",
+    "bitness",
+    "brands",
+    "formFactors",
+    "fullVersionList",
+    "mobile",
+    "model",
+    "platform",
+    "platformVersion",
+    "wow64",
+)
+
+_USER_AGENT_DATA_SCRIPT = """
+const fields = arguments[0];
+const done = arguments[arguments.length - 1];
+const hints = navigator.userAgentData;
+if (!hints || !hints.getHighEntropyValues) {
+    done(null);
+    return;
+}
+hints.getHighEntropyValues(fields).then(done, (err) => done({error: String(err)}));
+"""
 
 
 class WebBrowser(Entity):
@@ -33,17 +74,31 @@ class WebBrowser(Entity):
     :param str baseurl: the base url of the web page
     :param Browser browser: the browser to use
     :param Optional[str] user_data_dir: (optional) where to store user data
-    :param Optional[str] user_agent: Chrome ``--user-agent`` value. When
-        this is omitted and ``headless`` is true, the first launch sends
-        the reduced user agent a headed Chrome of the installed major
-        would send (``Chrome/<major>.0.0.0`` and this OS's frozen platform
-        token). That value is kept for later launches. Pass a string to
-        send it unchanged. A headed browser keeps Chrome's own agent.
+    :param Optional[str] user_agent: Chrome user agent. When this is
+        omitted, ``headless`` is true, and
+        ``override_headless_user_agent`` is true, the first launch stores
+        the reduced agent a headed Chrome of the installed major would
+        send (``Chrome/<major>.0.0.0`` and this OS's frozen platform
+        token) and applies it with ``Emulation.setUserAgentOverride``,
+        including that browser's client hints so the full version list
+        stays populated. ``--user-agent`` is not used for that default;
+        it blanks those hints. If the reduced agent cannot be determined,
+        ``user_agent`` stays unset and Chrome's own agent is left in
+        place. Pass a string to send it unchanged as ``--user-agent``.
+        A headed browser keeps Chrome's own agent. The override is per
+        tab, so it is applied again when the driver switches to a tab
+        or window. A page that loads a new tab before that switch can
+        still send ``HeadlessChrome`` on those requests.
     :param bool headless: whether to start the browser in headless mode
     :param Optional[Sequence[str]] page_hosts: extra hosts that count as
         this site when the browser follows a redirect of ``baseurl``
+    :param bool override_headless_user_agent: when true (the default), a
+        headless browser with no ``user_agent`` receives the reduced
+        headed agent described above. Set this to false to leave Chrome's
+        own headless agent in place.
 
     .. automethod:: debug_info
+    .. autoproperty:: is_started
     .. automethod:: close
     .. automethod:: quit
     .. automethod:: refresh
@@ -81,8 +136,12 @@ class WebBrowser(Entity):
     user_agent: Optional[str]
     headless: bool
     page_hosts: Tuple[str, ...]
+    override_headless_user_agent: bool
 
     _driver: Optional[WebDriver]
+    _override_user_agent_with_cdp: bool
+    _user_agent_metadata: Optional[Dict[str, Any]]
+    _user_agent_handles: Set[str]
 
     class WebBrowserDebugInfo(NamedTuple):
         url: str
@@ -99,6 +158,7 @@ class WebBrowser(Entity):
         user_agent: Optional[str] = None,
         headless: bool = True,
         page_hosts: Optional[Sequence[str]] = None,
+        override_headless_user_agent: bool = True,
     ):
         self.baseurl = baseurl
         self.browser = browser
@@ -106,8 +166,12 @@ class WebBrowser(Entity):
         self.user_agent = user_agent
         self.headless = headless
         self.page_hosts = tuple(page_hosts or ())
+        self.override_headless_user_agent = override_headless_user_agent
 
         self._driver = None
+        self._override_user_agent_with_cdp = False
+        self._user_agent_metadata = None
+        self._user_agent_handles = set()
 
         super().__init__(context, f"WebBrowser {self.baseurl}")
 
@@ -123,38 +187,177 @@ class WebBrowser(Entity):
         )
 
     @property
+    def is_started(self) -> bool:
+        """
+        True when this browser holds a driver that can be used.
+
+        Never starts a driver. False before the first launch, and false
+        again after ``close`` or ``quit``. ``close`` clears the held
+        driver and leaves the driver process running. ``quit`` stops that
+        process.
+        """
+        return self._driver is not None
+
+    @property
     def driver(self) -> WebDriver:
         """
         selenium driver object with which to interface with web client
 
         The first access starts the browser and opens ``baseurl``. A
-        headless browser with no ``user_agent`` is given the reduced
-        headed agent before that launch; see the ``user_agent`` parameter.
+        headless browser with no ``user_agent`` receives the reduced
+        headed agent after that browser starts when
+        ``override_headless_user_agent`` is true; see the ``user_agent``
+        parameter. A later access applies that override again when the
+        current tab or window does not have it yet.
+        ``is_started`` reports whether a driver is already held, and
+        reading it does not start one.
         """
-        if self._driver is None:
-            with self.interaction():
-                self.request(f"open {self.baseurl}")
+        if not self.is_started:
+            self._launch_driver()
+        elif self._override_user_agent_with_cdp:
+            self._apply_user_agent_override()
 
-                if self.headless and self.user_agent is None:
-                    self.user_agent = headless_user_agent()
+        driver = self._driver
+        assert driver is not None
+        return driver
 
-                self._driver = self._create_driver()
+    def _launch_driver(self) -> None:
+        with self.interaction():
+            self.request(f"open {self.baseurl}")
 
-                self._driver.set_page_load_timeout(30)
+            if (
+                self.headless
+                and self.user_agent is None
+                and self.override_headless_user_agent
+            ):
+                self.user_agent = headless_user_agent()
+                # A lookup that leaves user_agent unset must not enable CDP.
+                if self.user_agent is not None:
+                    self._override_user_agent_with_cdp = True
+
+            driver = self._create_driver()
+            try:
+                driver.set_page_load_timeout(30)
 
                 # FIXME: This should probably be configurable.
-                self._driver.set_window_size(1600, 900)
-                self._driver.get(self.baseurl)
+                driver.set_window_size(1600, 900)
 
-        return self._driver
+                if self._override_user_agent_with_cdp:
+                    self._user_agent_handles = set()
+                    self._user_agent_metadata = self._collect_user_agent_metadata(
+                        driver
+                    )
+                    self._install_user_agent_hooks(driver)
+                    self._apply_user_agent_override(driver)
+            except Exception:
+                self._release_failed_driver(driver)
+                raise
+
+            self._driver = driver
+            driver.get(self.baseurl)
 
     def _create_driver(self) -> WebDriver:
+        # --user-agent blanks full-version client hints. The reduced agent
+        # is applied with CDP after launch instead.
         return create_webdriver(
             self.browser,
             headless=self.headless,
             user_data_dir=self.user_data_dir,
-            user_agent=self.user_agent,
+            user_agent=(
+                None if self._override_user_agent_with_cdp else self.user_agent
+            ),
         )
+
+    def _collect_user_agent_metadata(self, driver: WebDriver) -> Dict[str, Any]:
+        """
+        Read client hints from a throwaway ``chrome://version/`` tab.
+
+        The initial ``data:,`` document does not expose
+        ``navigator.userAgentData``. Closing the throwaway tab leaves the
+        original window's history untouched, so the first request to
+        ``baseurl`` is still the one that carries the reduced agent.
+        """
+        main = driver.current_window_handle
+        driver.switch_to.new_window("tab")
+        try:
+            driver.get(_CHROME_VERSION_URL)
+            raw = driver.execute_async_script(
+                _USER_AGENT_DATA_SCRIPT,
+                list(_USER_AGENT_CLIENT_HINTS),
+            )
+        finally:
+            try:
+                driver.close()
+            finally:
+                driver.switch_to.window(main)
+
+        if not isinstance(raw, dict) or "brands" not in raw:
+            raise AssertionError("could not read headless Chrome client hints")
+
+        return user_agent_metadata(raw)
+
+    def _install_user_agent_hooks(self, driver: WebDriver) -> None:
+        """
+        Re-apply the override when focus moves to another tab or window.
+
+        ``Emulation.setUserAgentOverride`` is per target. A new tab or
+        window keeps headless Chrome's own agent until the command runs
+        there. ``new_window`` switches with ``_w3c_window`` rather than
+        ``window``, so both methods are wrapped.
+        """
+        switch_to = driver.switch_to
+        original_window = switch_to.window
+        original_new_window = switch_to.new_window
+
+        def window(window_name: str) -> None:
+            original_window(window_name)
+            self._apply_user_agent_override()
+
+        def new_window(type_hint: Optional[str] = None) -> None:
+            original_new_window(type_hint)
+            self._apply_user_agent_override()
+
+        switch_to.window = window  # type: ignore[method-assign]
+        switch_to.new_window = new_window  # type: ignore[method-assign]
+
+    def _apply_user_agent_override(self, driver: Optional[WebDriver] = None) -> None:
+        if driver is None:
+            driver = self._driver
+        if driver is None or not self._override_user_agent_with_cdp:
+            return
+
+        handle = driver.current_window_handle
+        if handle in self._user_agent_handles:
+            return
+
+        metadata = self._user_agent_metadata
+        user_agent = self.user_agent
+        if metadata is None or user_agent is None:
+            raise AssertionError("headless user agent override is missing metadata")
+
+        driver.execute_cdp_cmd(
+            "Emulation.setUserAgentOverride",
+            {"userAgent": user_agent, "userAgentMetadata": metadata},
+        )
+        self._user_agent_handles.add(handle)
+
+    def _release_failed_driver(self, driver: WebDriver) -> None:
+        """
+        Quit a driver that never became the held one.
+
+        A failed client-hint read happens before ``baseurl`` is opened.
+        Leaving that driver stored would make every later ``driver``
+        access fail with missing override metadata. ``is_started`` stays
+        false so the next access can launch again.
+        """
+        pid = driver.service.process.pid
+        driver.quit()
+
+        try:
+            _ = os.waitpid(pid, os.WNOHANG)
+
+        except ChildProcessError:
+            pass
 
     def _shutdown_driver(self) -> None:
         """
@@ -162,9 +365,11 @@ class WebBrowser(Entity):
 
         Does not log. ``quit`` logs, then calls this.
         """
-        driver = self._driver
-        if driver is None:
+        if not self.is_started:
             return
+
+        driver = self._driver
+        assert driver is not None
 
         pid = driver.service.process.pid
         driver.quit()
@@ -182,9 +387,9 @@ class WebBrowser(Entity):
 
         Use ``quit`` to stop the driver and reap its process. Does nothing
         when the driver was never started. Reading ``driver`` would start
-        one.
+        one. Clears the held driver, so ``is_started`` is false afterward.
         """
-        if self._driver is None:
+        if not self.is_started:
             return
 
         with self.interaction():
@@ -199,8 +404,9 @@ class WebBrowser(Entity):
         ``close`` only closes the current window. Does nothing when the
         driver was never started, so a ``finally`` block can call ``quit``
         after a failed launch. Reading ``driver`` would start one.
+        ``is_started`` is false afterward.
         """
-        if self._driver is None:
+        if not self.is_started:
             return
 
         with self.interaction():
@@ -513,6 +719,10 @@ class WebBrowser(Entity):
         Issue a request using the current user session info of the browser. In
         this way, you can call APIs that require an active browser session
         without having to click buttons or scrape rendered HTML.
+
+        ``User-Agent`` is ``navigator.userAgent`` on the current tab. That
+        is the reduced headless agent when the CDP override is active,
+        including after a switch to a tab or window that just received it.
         """
         with self.interaction():
             self.request(f"request {method} {path}")
