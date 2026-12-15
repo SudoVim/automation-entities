@@ -39,13 +39,17 @@ class TestWaitNoneOfPages(WebBrowserTestCase):
                 ),
             ),
             kwargs={"baseurl": None},
-            timeout_kwargs={"timeout": None},
+            timeout_kwargs={"timeout": None, "step": None, "step_exp": None},
         )
 
     @patch("automation_entities.web_browser.web_browser.try_timeout")
     def test_with_optional(self, try_timeout: MagicMock) -> None:
         self.web_browser.wait_none_of_pages(
-            ("/page1", "/page2"), timeout=5.3, baseurl="https://subdomain.example.com"
+            ("/page1", "/page2"),
+            timeout=5.3,
+            baseurl="https://subdomain.example.com",
+            step=0.25,
+            step_exp=1,
         )
 
         self.assert_subcontexts(
@@ -78,7 +82,7 @@ class TestWaitNoneOfPages(WebBrowserTestCase):
                 ),
             ),
             kwargs={"baseurl": "https://subdomain.example.com"},
-            timeout_kwargs={"timeout": 5.3},
+            timeout_kwargs={"timeout": 5.3, "step": 0.25, "step_exp": 1},
         )
 
     def test_fcn_no_match(self) -> None:

@@ -517,37 +517,84 @@ class WebBrowser(Entity):
                 return self.driver.current_url
 
     def wait_page(
-        self, page: str, timeout: Timeout = None, baseurl: Optional[str] = None
-    ):
+        self,
+        page: str,
+        timeout: Timeout = None,
+        baseurl: Optional[str] = None,
+        step: Optional[float] = None,
+        step_exp: Optional[float] = None,
+    ) -> None:
         """
-        wait until we get to the desired page
+        Wait until we get to the desired *page*.
+
+        *timeout*, *step*, and *step_exp* are forwarded to
+        :func:`~automation_entities.utils.try_timeout`. ``None`` keeps that
+        function's defaults (60 seconds, a 1 second first gap, and a backoff
+        exponent of 2). ``0`` selects those defaults as well.
+
+        :param str page: path to wait for
+        :param timeout: seconds to wait. ``None`` or ``0`` selects 60
+        :param baseurl: origin used instead of this browser's base URL
+        :param float step: seconds between the first and second checks.
+            ``None`` or ``0`` selects 1
+        :param float step_exp: backoff exponent for later checks. ``None``
+            or ``0`` selects 2. ``1`` keeps the gap constant
         """
         with self.interaction():
             self.request(f"wait_page {page} timeout={timeout} baseurl={baseurl}")
 
-            self._wait_any_of_pages((page,), timeout=timeout, baseurl=baseurl)
+            self._wait_any_of_pages(
+                (page,),
+                timeout=timeout,
+                baseurl=baseurl,
+                step=step,
+                step_exp=step_exp,
+            )
 
     def wait_any_of_pages(
         self,
         pages: Tuple[str, ...],
         timeout: Timeout = None,
         baseurl: Optional[str] = None,
+        step: Optional[float] = None,
+        step_exp: Optional[float] = None,
     ) -> None:
         """
         Wait until any of the given *pages* are reached.
+
+        *timeout*, *step*, and *step_exp* are forwarded to
+        :func:`~automation_entities.utils.try_timeout`. ``None`` keeps that
+        function's defaults (60 seconds, a 1 second first gap, and a backoff
+        exponent of 2). ``0`` selects those defaults as well.
+
+        :param pages: paths to wait for
+        :param timeout: seconds to wait. ``None`` or ``0`` selects 60
+        :param baseurl: origin used instead of this browser's base URL
+        :param float step: seconds between the first and second checks.
+            ``None`` or ``0`` selects 1
+        :param float step_exp: backoff exponent for later checks. ``None``
+            or ``0`` selects 2. ``1`` keeps the gap constant
         """
         with self.interaction():
             self.request(
                 f"wait_any_of_pages {pages} timeout={timeout} baseurl={baseurl}"
             )
 
-            self._wait_any_of_pages(pages, timeout=timeout, baseurl=baseurl)
+            self._wait_any_of_pages(
+                pages,
+                timeout=timeout,
+                baseurl=baseurl,
+                step=step,
+                step_exp=step_exp,
+            )
 
     def _wait_any_of_pages(
         self,
         pages: Tuple[str, ...],
         timeout: Timeout = None,
         baseurl: Optional[str] = None,
+        step: Optional[float] = None,
+        step_exp: Optional[float] = None,
     ) -> None:
         with self.result() as result:
             try_timeout(
@@ -555,6 +602,8 @@ class WebBrowser(Entity):
                     self._wait_any_of_pages_fcn, result, pages, baseurl=baseurl
                 ),
                 timeout=timeout,
+                step=step,
+                step_exp=step_exp,
             )
 
     def _wait_any_of_pages_fcn(
@@ -567,35 +616,82 @@ class WebBrowser(Entity):
             raise TryAgain
 
     def wait_not_page(
-        self, page: str, timeout: Timeout = None, baseurl: Optional[str] = None
+        self,
+        page: str,
+        timeout: Timeout = None,
+        baseurl: Optional[str] = None,
+        step: Optional[float] = None,
+        step_exp: Optional[float] = None,
     ) -> None:
         """
         Wait until we are no longer on the given *page*.
+
+        *timeout*, *step*, and *step_exp* are forwarded to
+        :func:`~automation_entities.utils.try_timeout`. ``None`` keeps that
+        function's defaults (60 seconds, a 1 second first gap, and a backoff
+        exponent of 2). ``0`` selects those defaults as well.
+
+        :param str page: path to leave
+        :param timeout: seconds to wait. ``None`` or ``0`` selects 60
+        :param baseurl: origin used instead of this browser's base URL
+        :param float step: seconds between the first and second checks.
+            ``None`` or ``0`` selects 1
+        :param float step_exp: backoff exponent for later checks. ``None``
+            or ``0`` selects 2. ``1`` keeps the gap constant
         """
         with self.interaction():
             self.request(f"wait_not_page {page} timeout={timeout} baseurl={baseurl}")
-            self._wait_none_of_pages((page,), timeout=timeout, baseurl=baseurl)
+            self._wait_none_of_pages(
+                (page,),
+                timeout=timeout,
+                baseurl=baseurl,
+                step=step,
+                step_exp=step_exp,
+            )
 
     def wait_none_of_pages(
         self,
         pages: Tuple[str, ...],
         timeout: Timeout = None,
         baseurl: Optional[str] = None,
+        step: Optional[float] = None,
+        step_exp: Optional[float] = None,
     ) -> None:
         """
         Wait until we are no longer on any of the given *pages*.
+
+        *timeout*, *step*, and *step_exp* are forwarded to
+        :func:`~automation_entities.utils.try_timeout`. ``None`` keeps that
+        function's defaults (60 seconds, a 1 second first gap, and a backoff
+        exponent of 2). ``0`` selects those defaults as well.
+
+        :param pages: paths to leave
+        :param timeout: seconds to wait. ``None`` or ``0`` selects 60
+        :param baseurl: origin used instead of this browser's base URL
+        :param float step: seconds between the first and second checks.
+            ``None`` or ``0`` selects 1
+        :param float step_exp: backoff exponent for later checks. ``None``
+            or ``0`` selects 2. ``1`` keeps the gap constant
         """
         with self.interaction():
             self.request(
                 f"wait_none_of_pages {pages} timeout={timeout} baseurl={baseurl}"
             )
-            self._wait_none_of_pages(pages, timeout=timeout, baseurl=baseurl)
+            self._wait_none_of_pages(
+                pages,
+                timeout=timeout,
+                baseurl=baseurl,
+                step=step,
+                step_exp=step_exp,
+            )
 
     def _wait_none_of_pages(
         self,
         pages: Tuple[str, ...],
         timeout: Timeout = None,
         baseurl: Optional[str] = None,
+        step: Optional[float] = None,
+        step_exp: Optional[float] = None,
     ) -> None:
         with self.result() as result:
             try_timeout(
@@ -603,6 +699,8 @@ class WebBrowser(Entity):
                     self._wait_none_of_pages_fcn, result, pages, baseurl=baseurl
                 ),
                 timeout=timeout,
+                step=step,
+                step_exp=step_exp,
             )
 
     def _wait_none_of_pages_fcn(
