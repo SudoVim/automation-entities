@@ -2,8 +2,9 @@
 module containing logic for creating the selenium webdriver
 """
 
+import functools
 import platform
-from typing import Dict, Literal, Optional, Tuple
+from typing import Any, Dict, Literal, Mapping, Optional, Tuple
 
 import undetected_chromedriver as uc
 from selenium import webdriver
@@ -46,11 +47,13 @@ def reduced_chrome_user_agent(major: int, system: Optional[str] = None) -> str:
     )
 
 
+@functools.cache
 def chrome_major_version() -> int:
     """
     Major version of the installed Chrome or Chromium.
 
-    Runs ``--version`` on the discovered binary. Does not start a webdriver.
+    Runs ``--version`` on the discovered binary once per process. Does not
+    start a webdriver.
     """
     executable = uc.find_chrome_executable()
     if not executable:
@@ -65,11 +68,44 @@ def headless_user_agent() -> str:
     Reduced headed user agent for the installed Chrome on this OS.
 
     Headless Chrome sends this same string with ``HeadlessChrome`` where
-    headed Chrome sends ``Chrome``. ``WebBrowser`` passes the returned
-    value as ``--user-agent`` when headless mode is on, no user agent
-    was given, and ``override_headless_user_agent`` is true.
+    headed Chrome sends ``Chrome``. ``WebBrowser`` applies the returned
+    value with ``Emulation.setUserAgentOverride`` when headless mode is
+    on, no user agent was given, and ``override_headless_user_agent`` is
+    true. It does not pass the string as ``--user-agent``, which drops
+    the full-version client hints.
     """
     return reduced_chrome_user_agent(chrome_major_version())
+
+
+def user_agent_metadata(hints: Mapping[str, Any]) -> Dict[str, Any]:
+    """
+    ``userAgentMetadata`` for ``Emulation.setUserAgentOverride``.
+
+    *hints* is a ``navigator.userAgentData.getHighEntropyValues`` result.
+    ``brands``, ``fullVersionList``, ``platform``, ``platformVersion``,
+    ``architecture``, ``model``, and ``mobile`` are required. ``bitness``,
+    ``wow64``, and ``formFactors`` are copied when they are present.
+    ``uaFullVersion`` is not a CDP field; ``fullVersionList`` carries
+    those versions.
+    """
+    try:
+        metadata: Dict[str, Any] = {
+            "brands": hints["brands"],
+            "fullVersionList": hints["fullVersionList"],
+            "platform": hints["platform"],
+            "platformVersion": hints["platformVersion"],
+            "architecture": hints["architecture"],
+            "model": hints["model"],
+            "mobile": hints["mobile"],
+        }
+    except KeyError as exc:
+        raise AssertionError(f"client hints missing {exc.args[0]}") from None
+
+    for optional in ("bitness", "wow64", "formFactors"):
+        if optional in hints and hints[optional] is not None:
+            metadata[optional] = hints[optional]
+
+    return metadata
 
 
 def create_chrome_webdriver(
