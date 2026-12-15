@@ -166,7 +166,7 @@ class TestChromeMajorVersion(unittest.TestCase):
         self, find_chrome_executable: MagicMock, get_version: MagicMock
     ) -> None:
         find_chrome_executable.return_value = "/usr/bin/google-chrome"
-        get_version.return_value.version = (156, 0, 7680, 50)
+        get_version.return_value = (156, 0, 7680, 50)
 
         self.assertEqual(156, driver.chrome_major_version())
         find_chrome_executable.assert_called_once_with()

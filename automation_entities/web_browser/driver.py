@@ -79,7 +79,7 @@ def chrome_major_version() -> int:
     except (AssertionError, OSError, subprocess.SubprocessError) as exc:
         raise UserAgentLookupError(str(exc)) from exc
 
-    return int(version.version[0])
+    return version[0]
 
 
 def headless_user_agent() -> str:

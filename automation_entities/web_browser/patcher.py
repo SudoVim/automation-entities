@@ -1,12 +1,24 @@
+import json
 import os
 import re
 import shutil
 import subprocess
-from distutils.version import LooseVersion
-from typing import Optional
+import zipfile
+from typing import Optional, Tuple
+from urllib.error import URLError
 
 import undetected_chromedriver as uc
 from undetected_chromedriver.patcher import IS_POSIX
+
+# urllib failures, a bad archive, and a milestone JSON with no build for this
+# browser. A failed binary patch raises AssertionError and is left alone.
+_DOWNLOAD_FAILURES = (
+    OSError,
+    URLError,
+    zipfile.BadZipFile,
+    json.JSONDecodeError,
+    KeyError,
+)
 
 # Google Chrome prints "Google Chrome <version>". ChromeDriver prints
 # "ChromeDriver <version> (...)". The version is the first dotted quad, not
@@ -24,6 +36,11 @@ class Patcher(uc.Patcher):
         """
         Find or patch chromedriver that works with the chrome/chromium version
         that's currently installed.
+
+        Raises ``RuntimeError`` when no matching driver is on ``PATH`` and
+        the download fails. The error names the browser build, the ``PATH``
+        chromedriver and its build, and the download failure. Versions are
+        dotted, including when they are tuples of ints.
         """
         self.load_versions_from_chrome()
 
@@ -32,15 +49,31 @@ class Patcher(uc.Patcher):
         if self.is_chromedriver_installed():
             return self.executable_path
 
-        # If we don't even have a chromedriver installed locally, perform the
-        # standard download mechanism from Google.
+        # Copy a matching chromedriver from PATH. Otherwise download one.
+        # The PATH build is read only after a failed download, so a copy that
+        # succeeds does not pay for an extra ``--version``.
         chromedriver_executable = self.find_chromedriver_executable()
-        if chromedriver_executable is not None and self.copy_patch_chromedriver(
-            chromedriver_executable
+        if (
+            chromedriver_executable is not None
+            and self.copy_patch_chromedriver(chromedriver_executable) is not None
         ):
             return self.executable_path
 
-        return self.download_chromedriver()
+        try:
+            return self.download_chromedriver()
+        except _DOWNLOAD_FAILURES as exc:
+            path_build = (
+                self.get_version_from_executable(chromedriver_executable)
+                if chromedriver_executable is not None
+                else None
+            )
+            browser_build = _format_chrome_version(self.version_full)
+            path_label = _format_chrome_version(path_build)
+            raise RuntimeError(
+                f"no chromedriver matching browser build {browser_build}: "
+                f"PATH chromedriver {chromedriver_executable} ({path_label}); "
+                f"download failed: {exc}"
+            ) from exc
 
     def load_versions_from_chrome(self) -> None:
         """
@@ -50,7 +83,7 @@ class Patcher(uc.Patcher):
         """
         chrome_executable = uc.find_chrome_executable()
         self.version_full = self.get_version_from_executable(chrome_executable)
-        self.version_main = self.version_full.version[0]
+        self.version_main = self.version_full[0]
 
     def is_chromedriver_installed(self) -> bool:
         """
@@ -78,11 +111,13 @@ class Patcher(uc.Patcher):
         The browser build is not always a chromedriver download. The patch
         number can be one tick ahead of the browser. ``fetch_release_number``
         returns the build that exists for ``version_main``, which
-        ``load_versions_from_chrome`` sets before this runs.
+        ``load_versions_from_chrome`` sets before this runs. That return
+        value stays on ``version_full``: undetected-chromedriver reads
+        ``.vstring`` from it when it builds the download URL.
         """
         release = self.fetch_release_number()
         self.version_full = release
-        self.version_main = release.version[0]
+        self.version_main = _version_parts(release)[0]
         _ = self.unzip_package(self.fetch_package())
         return self.patch_chromedriver()
 
@@ -108,7 +143,7 @@ class Patcher(uc.Patcher):
         return self.patch_chromedriver()
 
     @staticmethod
-    def get_version_from_executable(executable: str) -> LooseVersion:
+    def get_version_from_executable(executable: str) -> Tuple[int, ...]:
         out = subprocess.check_output(
             [
                 executable,
@@ -120,7 +155,7 @@ class Patcher(uc.Patcher):
         if match is None:
             raise AssertionError(f"no chrome version in {out!r}")
 
-        return LooseVersion(match.group(0).decode())
+        return tuple(int(part) for part in match.group(0).decode().split("."))
 
     @staticmethod
     def find_chromedriver_executable() -> Optional[str]:
@@ -140,10 +175,40 @@ class Patcher(uc.Patcher):
         return None
 
 
-def _same_chrome_build(left: LooseVersion, right: LooseVersion) -> bool:
+def _format_chrome_version(version: object) -> str:
+    """Dotted Chrome version for an error message.
+
+    ``LooseVersion`` stringifies to ``120.0.6099.109``. A tuple of ints
+    stringifies to ``(120, 0, 6099, 109)``, so tuples are joined here.
+    ``None`` stays ``None`` when no driver was on ``PATH``.
+    """
+    if version is None:
+        return "None"
+    if isinstance(version, tuple):
+        return ".".join(str(part) for part in version)
+    return str(version).strip()
+
+
+def _version_parts(version: object) -> Tuple[int, ...]:
+    """Numeric components of a Chrome version.
+
+    ``get_version_from_executable`` returns a tuple of ints. Stringifying a
+    tuple does not produce a dotted version, so tuples are read directly.
+    undetected-chromedriver's release object stringifies to the dotted form.
+    Surrounding whitespace, such as a trailing newline, is ignored.
+    """
+    if isinstance(version, tuple):
+        return tuple(int(part) for part in version)
+
+    return tuple(int(part) for part in str(version).strip().split("."))
+
+
+def _same_chrome_build(left: object, right: object) -> bool:
     """True when *left* and *right* share major, minor, and build.
 
     The patch number is allowed to differ. A driver one patch ahead of the
-    installed browser is still the driver for that build.
+    installed browser is still the driver for that build. Either argument
+    may be the tuple from ``get_version_from_executable`` or the version
+    object undetected-chromedriver leaves on ``version_full``.
     """
-    return tuple(left.version[:3]) == tuple(right.version[:3])
+    return _version_parts(left)[:3] == _version_parts(right)[:3]
