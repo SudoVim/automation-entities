@@ -144,6 +144,14 @@ class TestReducedChromeUserAgent(unittest.TestCase):
         system.assert_called_once_with()
 
 
+class _ChromeVersion(tuple[int, ...]):
+    """Chrome version readable as ``version[0]`` or ``version.version[0]``."""
+
+    @property
+    def version(self) -> tuple[int, ...]:
+        return tuple(self)
+
+
 class TestChromeMajorVersion(unittest.TestCase):
     def setUp(self) -> None:
         # Clear the process cache so each test runs its own lookup.
@@ -167,11 +175,11 @@ class TestChromeMajorVersion(unittest.TestCase):
         self, find_chrome_executable: MagicMock, get_version: MagicMock
     ) -> None:
         find_chrome_executable.return_value = "/usr/bin/google-chrome"
-        get_version.return_value.version = (156, 0, 7680, 50)
+        get_version.return_value = _ChromeVersion((156, 0, 7680, 50))
 
         self.assertEqual(156, driver.chrome_major_version())
 
-        get_version.return_value.version = (99, 0, 0, 0)
+        get_version.return_value = _ChromeVersion((99, 0, 0, 0))
         self.assertEqual(156, driver.chrome_major_version())
         find_chrome_executable.assert_called_once_with()
         get_version.assert_called_once_with("/usr/bin/google-chrome")
