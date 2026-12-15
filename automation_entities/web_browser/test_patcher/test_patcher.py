@@ -186,7 +186,7 @@ class TestLoadVersionsFromChrome(unittest.TestCase):
     def test_loads_versions(self, find_chrome_executable: MagicMock) -> None:
         find_chrome_executable.return_value = "/usr/bin/google-chrome"
         self.patcher.get_version_from_executable = MagicMock(
-            return_value=LooseVersion("120.0.6099.109")
+            return_value=(120, 0, 6099, 109)
         )
 
         self.patcher.load_versions_from_chrome()
@@ -195,7 +195,7 @@ class TestLoadVersionsFromChrome(unittest.TestCase):
         self.patcher.get_version_from_executable.assert_called_once_with(
             "/usr/bin/google-chrome"
         )
-        self.assertEqual(LooseVersion("120.0.6099.109"), self.patcher.version_full)
+        self.assertEqual((120, 0, 6099, 109), self.patcher.version_full)
         self.assertEqual(120, self.patcher.version_main)
 
 
@@ -203,7 +203,7 @@ class TestIsChromedriverInstalled(unittest.TestCase):
     def setUp(self) -> None:
         self.patcher = _make_patcher()
         self.patcher.executable_path = "/patched/chromedriver"
-        self.patcher.version_full = LooseVersion("120.0.6099.109")
+        self.patcher.version_full = (120, 0, 6099, 109)
 
     @patch("automation_entities.web_browser.patcher.os.access", return_value=True)
     @patch("automation_entities.web_browser.patcher.os.path.exists", return_value=True)
@@ -211,7 +211,7 @@ class TestIsChromedriverInstalled(unittest.TestCase):
         self, mock_exists: MagicMock, mock_access: MagicMock
     ) -> None:
         self.patcher.get_version_from_executable = MagicMock(
-            return_value=LooseVersion("120.0.6099.109")
+            return_value=(120, 0, 6099, 109)
         )
         self.patcher.is_binary_patched = MagicMock(return_value=True)
 
@@ -223,7 +223,7 @@ class TestIsChromedriverInstalled(unittest.TestCase):
         self, mock_exists: MagicMock, mock_access: MagicMock
     ) -> None:
         self.patcher.get_version_from_executable = MagicMock(
-            return_value=LooseVersion("119.0.0.0")
+            return_value=(119, 0, 0, 0)
         )
         self.patcher.is_binary_patched = MagicMock(return_value=True)
 
@@ -235,7 +235,7 @@ class TestIsChromedriverInstalled(unittest.TestCase):
         self, mock_exists: MagicMock, mock_access: MagicMock
     ) -> None:
         self.patcher.get_version_from_executable = MagicMock(
-            return_value=LooseVersion("120.0.6099.110")
+            return_value=(120, 0, 6099, 110)
         )
         self.patcher.is_binary_patched = MagicMock(return_value=True)
 
@@ -247,7 +247,7 @@ class TestIsChromedriverInstalled(unittest.TestCase):
         self, mock_exists: MagicMock, mock_access: MagicMock
     ) -> None:
         self.patcher.get_version_from_executable = MagicMock(
-            return_value=LooseVersion("120.0.6098.109")
+            return_value=(120, 0, 6098, 109)
         )
         self.patcher.is_binary_patched = MagicMock(return_value=True)
 
@@ -257,16 +257,55 @@ class TestIsChromedriverInstalled(unittest.TestCase):
     def test_missing_file(self, mock_exists: MagicMock) -> None:
         self.assertFalse(self.patcher.is_chromedriver_installed())
 
+    @patch("automation_entities.web_browser.patcher.os.access", return_value=True)
+    @patch("automation_entities.web_browser.patcher.os.path.exists", return_value=True)
+    def test_uc_release_same_build(
+        self, mock_exists: MagicMock, mock_access: MagicMock
+    ) -> None:
+        self.patcher.version_full = LooseVersion("120.0.6099.109")
+        self.patcher.get_version_from_executable = MagicMock(
+            return_value=(120, 0, 6099, 110)
+        )
+        self.patcher.is_binary_patched = MagicMock(return_value=True)
+
+        self.assertTrue(self.patcher.is_chromedriver_installed())
+
+    @patch("automation_entities.web_browser.patcher.os.access", return_value=True)
+    @patch("automation_entities.web_browser.patcher.os.path.exists", return_value=True)
+    def test_uc_release_different_build(
+        self, mock_exists: MagicMock, mock_access: MagicMock
+    ) -> None:
+        self.patcher.version_full = LooseVersion("120.0.6098.109")
+        self.patcher.get_version_from_executable = MagicMock(
+            return_value=(120, 0, 6099, 109)
+        )
+        self.patcher.is_binary_patched = MagicMock(return_value=True)
+
+        self.assertFalse(self.patcher.is_chromedriver_installed())
+
+    @patch("automation_entities.web_browser.patcher.os.access", return_value=True)
+    @patch("automation_entities.web_browser.patcher.os.path.exists", return_value=True)
+    def test_uc_release_trailing_newline(
+        self, mock_exists: MagicMock, mock_access: MagicMock
+    ) -> None:
+        self.patcher.version_full = LooseVersion("120.0.6099.109\n")
+        self.patcher.get_version_from_executable = MagicMock(
+            return_value=(120, 0, 6099, 109)
+        )
+        self.patcher.is_binary_patched = MagicMock(return_value=True)
+
+        self.assertTrue(self.patcher.is_chromedriver_installed())
+
 
 class TestCopyPatchChromedriver(unittest.TestCase):
     def setUp(self) -> None:
         self.patcher = _make_patcher()
         self.patcher.executable_path = "/patched/chromedriver"
-        self.patcher.version_full = LooseVersion("120.0.6099.109")
+        self.patcher.version_full = (120, 0, 6099, 109)
 
     def test_version_mismatch_returns_none(self) -> None:
         self.patcher.get_version_from_executable = MagicMock(
-            return_value=LooseVersion("119.0.0.0")
+            return_value=(119, 0, 0, 0)
         )
 
         self.assertIsNone(self.patcher.copy_patch_chromedriver("/usr/bin/chromedriver"))
@@ -281,7 +320,7 @@ class TestCopyPatchChromedriver(unittest.TestCase):
         mock_chmod: MagicMock,
     ) -> None:
         self.patcher.get_version_from_executable = MagicMock(
-            return_value=LooseVersion("120.0.6099.109")
+            return_value=(120, 0, 6099, 109)
         )
         self.patcher.patch_chromedriver = MagicMock(
             return_value=self.patcher.executable_path
@@ -306,7 +345,7 @@ class TestCopyPatchChromedriver(unittest.TestCase):
         mock_chmod: MagicMock,
     ) -> None:
         self.patcher.get_version_from_executable = MagicMock(
-            return_value=LooseVersion("120.0.6099.110")
+            return_value=(120, 0, 6099, 110)
         )
         self.patcher.patch_chromedriver = MagicMock(
             return_value=self.patcher.executable_path
@@ -348,7 +387,7 @@ class TestDownloadChromedriver(unittest.TestCase):
         self.patcher.fetch_release_number = MagicMock(return_value=release)
 
         def fetch_package() -> str:
-            self.assertEqual(release, self.patcher.version_full)
+            self.assertIs(release, self.patcher.version_full)
             self.assertEqual(120, self.patcher.version_main)
             return "pkg.zip"
 
@@ -372,14 +411,14 @@ class TestGetVersionFromExecutable(unittest.TestCase):
     def test_parses_version(self, check_output: MagicMock) -> None:
         check_output.return_value = b"ChromeDriver 120.0.6099.109 (abc)\n"
         version = Patcher.get_version_from_executable("/usr/bin/chromedriver")
-        self.assertEqual(LooseVersion("120.0.6099.109"), version)
+        self.assertEqual((120, 0, 6099, 109), version)
         check_output.assert_called_once_with(["/usr/bin/chromedriver", "--version"])
 
     @patch("automation_entities.web_browser.patcher.subprocess.check_output")
     def test_parses_google_chrome(self, check_output: MagicMock) -> None:
         check_output.return_value = b"Google Chrome 159.0.8154.58\n"
         version = Patcher.get_version_from_executable("/usr/bin/google-chrome")
-        self.assertEqual(LooseVersion("159.0.8154.58"), version)
+        self.assertEqual((159, 0, 8154, 58), version)
 
     @patch("automation_entities.web_browser.patcher.subprocess.check_output")
     def test_missing_version_raises(self, check_output: MagicMock) -> None:

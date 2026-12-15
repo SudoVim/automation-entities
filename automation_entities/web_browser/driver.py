@@ -60,7 +60,7 @@ def chrome_major_version() -> int:
         raise AssertionError("could not find a chrome executable")
 
     version = Patcher.get_version_from_executable(executable)
-    return int(version.version[0])
+    return version[0]
 
 
 def headless_user_agent() -> str:
