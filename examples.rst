@@ -26,6 +26,7 @@ specific case of the waits inside them.
    examples/logged_assertion
    examples/configuration
    examples/fork
+   examples/page_recorder
 
 .. toctree::
    :maxdepth: 2

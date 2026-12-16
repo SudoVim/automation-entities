@@ -69,6 +69,137 @@ if (!hints || !hints.getHighEntropyValues) {
 hints.getHighEntropyValues(fields).then(done, (err) => done({error: String(err)}));
 """
 
+# Installed in the page so pushState between Selenium polls is recorded.
+# A new document does not have it. install_recorder runs it again.
+_INSTALL_RECORDER_SCRIPT = """
+const wantMutations = Boolean(arguments[0]);
+
+function stamp() {
+    if (
+        typeof performance !== "undefined" &&
+        typeof performance.timeOrigin === "number" &&
+        typeof performance.now === "function"
+    ) {
+        return performance.timeOrigin + performance.now();
+    }
+    return Date.now();
+}
+
+function installWrappers() {
+    // Already installed: keep the buffer and the wrappers.
+    if (window.__automationEntitiesRecorder) {
+        return false;
+    }
+    const rec = {
+        events: [],
+        mutations: false,
+        observer: null,
+    };
+    function record(type) {
+        rec.events.push({
+            type: type,
+            url: String(location.href),
+            time: stamp(),
+        });
+    }
+    const pushState = history.pushState;
+    const replaceState = history.replaceState;
+    history.pushState = function() {
+        const result = pushState.apply(this, arguments);
+        record("pushState");
+        return result;
+    };
+    history.replaceState = function() {
+        const result = replaceState.apply(this, arguments);
+        record("replaceState");
+        return result;
+    };
+    window.addEventListener("popstate", function() {
+        record("popstate");
+    });
+    window.addEventListener("hashchange", function() {
+        record("hashchange");
+    });
+    window.__automationEntitiesRecorder = rec;
+    record("install");
+    return true;
+}
+
+const installed = installWrappers();
+const rec = window.__automationEntitiesRecorder;
+if (
+    wantMutations &&
+    rec &&
+    !rec.mutations &&
+    typeof MutationObserver === "function"
+) {
+    const root = document.documentElement || document;
+    const observer = new MutationObserver(function(mutations) {
+        let added = 0;
+        let removed = 0;
+        let attributes = 0;
+        for (let i = 0; i < mutations.length; i++) {
+            const mutation = mutations[i];
+            added += mutation.addedNodes.length;
+            removed += mutation.removedNodes.length;
+            if (mutation.type === "attributes") {
+                attributes += 1;
+            }
+        }
+        rec.events.push({
+            type: "mutation",
+            url: String(location.href),
+            time: stamp(),
+            added: added,
+            removed: removed,
+            attributes: attributes,
+        });
+    });
+    observer.observe(root, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+    });
+    rec.observer = observer;
+    rec.mutations = true;
+}
+return {
+    installed: installed,
+    mutations: Boolean(rec && rec.mutations),
+    url: String(location.href),
+};
+"""
+
+_DRAIN_RECORDER_SCRIPT = """
+const rec = window.__automationEntitiesRecorder;
+if (!rec) {
+    return null;
+}
+const events = rec.events.slice();
+rec.events.length = 0;
+return events;
+"""
+
+
+def _screenshot_description(path: Optional[str], name: Optional[str]) -> str:
+    if name:
+        return name
+    if path:
+        stem = os.path.splitext(os.path.basename(path))[0]
+        if stem:
+            return stem
+    return "screenshot"
+
+
+def _format_recorded_event(event: Dict[str, Any]) -> str:
+    text = f"{event.get('type')} {event.get('url')} time={event.get('time')}"
+    if event.get("type") == "mutation":
+        text += (
+            f" added={event.get('added')} removed={event.get('removed')}"
+            f" attributes={event.get('attributes')}"
+        )
+    return text
+
 
 class WebBrowser(Entity):
     """
@@ -117,6 +248,10 @@ class WebBrowser(Entity):
     .. automethod:: wait_not_page
     .. automethod:: wait_none_of_pages
 
+    .. automethod:: screenshot
+    .. automethod:: install_recorder
+    .. automethod:: recorded_events
+
     .. automethod:: get_elements
     .. automethod:: get_element
     .. automethod:: get_element_retry
@@ -148,6 +283,8 @@ class WebBrowser(Entity):
     _override_user_agent_with_cdp: bool
     _user_agent_metadata: Optional[Dict[str, Any]]
     _user_agent_handles: Set[str]
+    _recorder_requested: bool
+    _recorder_mutations: bool
 
     class WebBrowserDebugInfo(NamedTuple):
         url: str
@@ -178,6 +315,8 @@ class WebBrowser(Entity):
         self._override_user_agent_with_cdp = False
         self._user_agent_metadata = None
         self._user_agent_handles = set()
+        self._recorder_requested = False
+        self._recorder_mutations = False
 
         super().__init__(context, f"WebBrowser {self.baseurl}")
 
@@ -267,6 +406,8 @@ class WebBrowser(Entity):
 
             self._driver = driver
             driver.get(self.baseurl)
+            # A relaunch is a new document. Reinstall after baseurl loads.
+            self._restore_recorder()
 
     def _create_driver(self) -> WebDriver:
         # --user-agent blanks full-version client hints. The reduced agent
@@ -428,10 +569,16 @@ class WebBrowser(Entity):
     def refresh(self) -> None:
         """
         Refresh the current page.
+
+        When a page recorder is installed, it is installed again once the
+        new document has loaded. Events not read before the refresh are
+        gone. See
+        :meth:`~automation_entities.web_browser.WebBrowser.install_recorder`.
         """
         with self.interaction():
             self.request("refresh")
             self.driver.refresh()
+            self._restore_recorder()
             self.page_info_result()
 
     def page_info_result(self) -> None:
@@ -458,6 +605,11 @@ class WebBrowser(Entity):
     def get(self, url: str) -> None:
         """
         Navigate to the given *url*.
+
+        When a page recorder is installed, it is installed again once the
+        new document has loaded, before the page-info read. Events not
+        read before this navigation are gone. See
+        :meth:`~automation_entities.web_browser.WebBrowser.install_recorder`.
         """
         with self.interaction():
             self.request(f"GET {url}")
@@ -465,6 +617,7 @@ class WebBrowser(Entity):
                 functools.partial(self.driver.get, url),
                 ignore_exceptions=(TimeoutException,),
             )
+            self._restore_recorder()
             self.page_info_result()
 
     def compare_page(
@@ -515,6 +668,207 @@ class WebBrowser(Entity):
             with self.result() as result:
                 result.log(f"URL: {self.driver.current_url}")
                 return self.driver.current_url
+
+    def screenshot(
+        self, path: Optional[str] = None, *, name: Optional[str] = None
+    ) -> bytes:
+        """
+        Take a PNG of the current page and return the bytes.
+
+        The image is the browser viewport.
+        :meth:`~automation_entities.web_browser.Element.screenshot` writes
+        one element to a path and does not return the bytes.
+
+        *path*, when given, is a file the caller names. Those bytes are
+        written there as well as returned. The parent directory has to
+        exist.
+
+        The same bytes are written through
+        :meth:`~automation_entities.context.Context.log_file` with
+        extension ``png`` and mode ``wb``. *name* is that artifact's
+        description. It defaults to the filename stem of *path*, or
+        ``screenshot`` when *path* is omitted. Only a listener with
+        :attr:`~automation_entities.context.ContextListener.supports_binary`
+        set true is asked. It returns a binary file from
+        :meth:`~automation_entities.context.ContextListener.open_file`,
+        or ``None`` to skip. A text file returned for this mode is
+        closed and skipped. With no listener, the write is discarded
+        and the returned bytes are unchanged.
+
+        This is the page on screen at the call. A route that has already
+        changed is not reconstructed. Pair it with
+        :meth:`~automation_entities.web_browser.WebBrowser.recorded_events`
+        while that route is still current.
+        """
+        description = _screenshot_description(path, name)
+        label = path or description
+        with self.interaction():
+            self.request(f"screenshot {label}")
+            png = self.driver.get_screenshot_as_png()
+            if not isinstance(png, bytes):
+                raise AssertionError("page screenshot was not PNG bytes")
+            if path:
+                with open(path, "wb") as fobj:
+                    fobj.write(png)
+            with self.context.log_target.log_file(description, "png", "wb") as handle:
+                handle.write(png)
+            with self.result() as result:
+                result.log(f"{description}.png {len(png)} bytes")
+            return png
+
+    def install_recorder(self, mutations: bool = False) -> bool:
+        """
+        Install an in-page recorder on the current document.
+
+        The recorder wraps ``history.pushState`` and
+        ``history.replaceState`` and listens for ``popstate`` and
+        ``hashchange``. Each event stores the URL after the change and
+        the page's own clock, ``performance.timeOrigin +
+        performance.now()`` (milliseconds since the Unix epoch).
+        ``Date.now()`` is used when ``performance.timeOrigin`` is
+        missing. Events that happen between Selenium polls stay in the
+        page until
+        :meth:`~automation_entities.web_browser.WebBrowser.recorded_events`
+        reads them, including a route that is no longer the current URL.
+
+        *mutations* also records DOM mutations under
+        ``document.documentElement``: added nodes, removed nodes, and
+        attribute changes. The event counts those. It does not include
+        the nodes. Once mutations are on for this browser, later
+        installs keep them on, including on a new document. A later call
+        does not turn them off.
+
+        Installing again on the same document keeps the existing buffer
+        and the existing wrappers. Returns true when this call installed
+        the wrappers, false when they were already present.
+
+        A full navigation destroys the document and this recorder with
+        it. That includes ``location.assign``, assigning
+        ``location.href``, a link that loads a new document,
+        :meth:`~automation_entities.web_browser.WebBrowser.get`,
+        and :meth:`~automation_entities.web_browser.WebBrowser.refresh`.
+        Events not yet read are gone. Scripts that run during the load,
+        before this method runs again, are not recorded.
+        :meth:`~automation_entities.web_browser.WebBrowser.get` and
+        :meth:`~automation_entities.web_browser.WebBrowser.refresh`
+        install it again as soon as the new document has loaded. A
+        launch after ``quit`` does too. Any other full load is installed
+        again on the next
+        :meth:`~automation_entities.web_browser.WebBrowser.recorded_events`,
+        which finds the marker missing. The new buffer starts with an
+        ``install`` event whose time is that reinstall, not the
+        navigation.
+
+        The recorder does not see a route that was left before it was
+        installed. A page that replaces ``history.pushState`` after this
+        call drops the wrapper.
+        :meth:`~automation_entities.web_browser.WebBrowser.screenshot`
+        is the current page only. A route that is already gone is in
+        the event list, and a screenshot taken then shows whatever is
+        on screen now.
+        """
+        if mutations:
+            self._recorder_mutations = True
+        self._recorder_requested = True
+        with self.interaction():
+            self.request(f"install_recorder mutations={self._recorder_mutations}")
+            status = self._install_recorder()
+            with self.result() as result:
+                result.log(
+                    f"installed={bool(status['installed'])} "
+                    f"mutations={bool(status['mutations'])} "
+                    f"url={status['url']}"
+                )
+            return bool(status["installed"])
+
+    def recorded_events(self) -> List[Dict[str, Any]]:
+        """
+        Return events recorded since the last read, then clear them.
+
+        Each event is a dict with ``type``, ``url``, and ``time``.
+        ``time`` is the page's clock in milliseconds since the Unix
+        epoch, not the time of this call. ``type`` is ``install``,
+        ``pushState``, ``replaceState``, ``popstate``, ``hashchange``,
+        or ``mutation``. ``install`` is the current URL when the
+        recorder was installed or reinstalled, not a route change.
+        Mutation events also have ``added``, ``removed``, and
+        ``attributes`` counts.
+
+        The list includes events that happened between Selenium polls.
+        Call
+        :meth:`~automation_entities.web_browser.WebBrowser.screenshot`
+        when the route you care about is still the current page. A
+        screenshot cannot reconstruct an earlier one.
+
+        Raises ``AssertionError`` when
+        :meth:`~automation_entities.web_browser.WebBrowser.install_recorder`
+        has not been called. When the document was replaced and the
+        recorder is gone, this installs it again and returns the new
+        buffer. That
+        buffer's ``install`` event is the new document at reinstall
+        time. Events from the discarded document that were not read, and
+        events in the new document before this call, are not in the
+        list. The result log includes ``reinstalled after navigation``.
+        """
+        with self.interaction():
+            self.request("recorded_events")
+            if not self._recorder_requested:
+                raise AssertionError("page recorder is not installed")
+
+            events = self._drain_recorder()
+            reinstalled = False
+            if events is None:
+                self.install_recorder(self._recorder_mutations)
+                events = self._drain_recorder()
+                reinstalled = True
+                if events is None:
+                    raise AssertionError("page recorder did not install")
+
+            with self.result() as result:
+                if reinstalled:
+                    result.log("reinstalled after navigation")
+                result.log(f"{len(events)} events")
+                for event in events:
+                    result.log(_format_recorded_event(event))
+            return events
+
+    def _install_recorder(self) -> Dict[str, Any]:
+        raw = self.driver.execute_script(
+            _INSTALL_RECORDER_SCRIPT, self._recorder_mutations
+        )
+        if not isinstance(raw, dict) or "installed" not in raw:
+            raise AssertionError("page recorder did not install")
+        return {
+            "installed": raw["installed"],
+            "mutations": raw.get("mutations"),
+            "url": raw.get("url"),
+        }
+
+    def _drain_recorder(self) -> Optional[List[Dict[str, Any]]]:
+        raw = self.driver.execute_script(_DRAIN_RECORDER_SCRIPT)
+        if raw is None:
+            return None
+        if not isinstance(raw, list):
+            raise AssertionError("page recorder returned an unexpected event list")
+        events: List[Dict[str, Any]] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                raise AssertionError("page recorder returned an unexpected event")
+            events.append(dict(item))
+        return events
+
+    def _restore_recorder(self) -> None:
+        """
+        Install the recorder again after a navigation this browser performed.
+
+        No-op until
+        :meth:`~automation_entities.web_browser.WebBrowser.install_recorder`.
+        The new document does not have the wrappers. Events that were
+        not read are already gone.
+        """
+        if not self._recorder_requested:
+            return
+        self.install_recorder(self._recorder_mutations)
 
     def wait_page(
         self,
