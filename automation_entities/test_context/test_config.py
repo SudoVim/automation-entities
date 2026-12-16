@@ -134,6 +134,49 @@ class TestLoad(ConfigTestCase):
             indent=4,
         )
 
+    @patch("builtins.open")
+    @patch("os.path")
+    @patch("json.dump")
+    def test_no_file_without_persist(
+        self, mock_json_dump: MagicMock, mock_path: MagicMock, mock_open: MagicMock
+    ) -> None:
+        mock_path.isfile.return_value = False
+
+        self.config.filepath = "config/filepath.json"
+        self.config.load(persist=False)
+
+        mock_open.assert_not_called()
+        mock_json_dump.assert_not_called()
+        self.assertEqual(self.DEFAULTS, self.config._data)
+
+    @patch("builtins.open")
+    @patch("os.path")
+    @patch("json.dump")
+    @patch("json.load")
+    def test_file_exists_without_persist(
+        self,
+        mock_json_load: MagicMock,
+        mock_json_dump: MagicMock,
+        mock_path: MagicMock,
+        mock_open: MagicMock,
+    ) -> None:
+        mock_path.isfile.return_value = True
+
+        mock_fobj = MagicMock()
+        mock_open.return_value = mock_fobj
+        mock_fobj.__enter__.return_value = mock_fobj
+        mock_json_load.return_value = {"new-key": "new-val"}
+
+        self.config.filepath = "config/filepath.json"
+        self.config.load(persist=False)
+
+        mock_open.assert_called_once_with("config/filepath.json")
+        mock_json_dump.assert_not_called()
+        self.assertEqual(
+            {"key": "val", "new-key": "new-val"},
+            self.config._data,
+        )
+
 
 class TestMutableMapping(ConfigTestCase):
     def test_get(self) -> None:
