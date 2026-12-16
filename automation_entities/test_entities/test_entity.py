@@ -1,5 +1,7 @@
+import unittest
 from unittest.mock import MagicMock, patch
 
+from ..context import Context
 from ..entities import Entity
 from ..test_context import ContextTestCase
 
@@ -80,6 +82,42 @@ class TestResult(BaseTestCase):
                 }
             ]
         )
+
+
+class TestBind(unittest.TestCase):
+    def test_bind_stores_the_log_target(self) -> None:
+        parent = Context(config_defaults={"shared": "parent"})
+        child = parent.fork()
+        child.config["shared"] = "child"
+        child.config["only"] = "a"
+
+        entity = Entity(child, "Browser")
+
+        self.assertIs(parent, entity.context)
+        self.assertIs(parent, entity.context.log_target)
+        self.assertEqual("parent", entity.context.config["shared"])
+        self.assertNotIn("only", entity.context.config)
+        self.assertEqual("child", child.config["shared"])
+
+    def test_bind_again_follows_the_new_trail(self) -> None:
+        first = Context()
+        second = Context()
+        entity = Entity(first.fork(), "Browser")
+        entity.bind(second.fork())
+
+        self.assertIs(second, entity.context)
+
+    def test_interaction_logs_on_the_log_target(self) -> None:
+        parent = Context()
+        child = parent.fork()
+        entity = Entity(child, "Browser")
+
+        with entity.interaction():
+            self.assertEqual(1, parent.log_position)
+            self.assertEqual(1, child.log_position)
+
+        self.assertEqual(0, parent.log_position)
+        self.assertIs(parent, entity.interaction().context)
 
 
 class TestSleep(BaseTestCase):

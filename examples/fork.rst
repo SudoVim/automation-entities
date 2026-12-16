@@ -24,6 +24,14 @@ into the child's file. The copy's file path starts unset, so
 ``fork`` returns the same class it was called on. A subclass keeps its
 attributes, and logging still runs on the span owner.
 
+:attr:`Context.log_target` is the context that owns the span stack. A
+context created directly is its own log target. Each fork reports that
+same object, so two tasks that each hold a fork still compare as one
+trail. :meth:`Entity.bind` stores the log target. An entity opened on
+the parent, or constructed with a fork of the parent, keeps logging on
+that trail, and ``entity.context.config`` stays the parent's config. The
+child task reads ``fork.config`` for its own defaults.
+
 .. code-block:: python
 
     child = parent.fork()
@@ -31,3 +39,14 @@ attributes, and logging still runs on the span owner.
     # "shared" is already on the parent, so it stays the parent's value.
     child.set_config_file("child.json")
     child.config.persist()
+
+    parent.log_target is parent
+    left = parent.fork()
+    right = parent.fork()
+    left.log_target is right.log_target is parent
+
+    from automation_entities.entities import Entity
+
+    entity = Entity(left, "browser")
+    entity.context is parent
+    entity.context.config is parent.config

@@ -21,6 +21,8 @@ class ContextTestCase(UtilsTestCase):
 
     def setUp(self) -> None:
         self.context = create_autospec(Context)
+        # Entity.bind stores log_target. A context created directly is its own.
+        self.context.log_target = self.context
 
     def assert_subcontexts(self, shb: List[Dict]) -> None:
         """

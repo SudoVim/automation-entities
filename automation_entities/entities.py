@@ -35,7 +35,9 @@ def describe(fcn: D) -> D:
         arg_str = ", ".join(arg_toks)
         if len(arg_str) > 100:
             arg_str = arg_str[:97] + "..."
-        with self.context.subcontext(f"{fcn.__qualname__}({arg_str}):") as sctx:
+        with self.context.log_target.subcontext(
+            f"{fcn.__qualname__}({arg_str}):"
+        ) as sctx:
             ret = fcn(self, *args, **kwds)
             try:
                 ret_str = repr(ret)
@@ -104,6 +106,7 @@ class Entity(object):
     .. autoattribute:: context
     .. autoattribute:: name
 
+    .. automethod:: bind
     .. automethod:: interaction
     .. automethod:: request
     .. automethod:: result
@@ -117,29 +120,41 @@ class Entity(object):
     name: str
 
     def __init__(self, context: Context, name: str):
-        self.context = context
         self.name = name
+        self.bind(context)
+
+    def bind(self, context: Context) -> None:
+        """
+        Point this entity at *context*'s :attr:`Context.log_target`.
+
+        A presented entity keeps logging on the trail that opened it.
+        Storing the log target does that when a child task later holds a
+        :meth:`Context.fork` of that trail. ``entity.context.config`` stays
+        the config of the context that opened the entity, not the fork's
+        copy. Interaction logs go through that same object.
+        """
+        self.context = context.log_target
 
     def interaction(self) -> "Subcontext":
         """
         log an interaction with the entity; can be used as a context manager
         or not
         """
-        return self.context.subcontext(f"{self.name}:")
+        return self.context.log_target.subcontext(f"{self.name}:")
 
     def request(self, msg: Optional[str] = None) -> "SubInteraction":
         """
         log an interaction request; use as a context manager to
         return a :class:`SubInteraction` instance
         """
-        return SubInteraction(self.context, self, "<<<", message=msg)
+        return SubInteraction(self.context.log_target, self, "<<<", message=msg)
 
     def result(self, msg: Optional[str] = None) -> "SubInteraction":
         """
         log the result of an interaction; use as a context manager to
         return a :class:`SubInteraction` instance
         """
-        return SubInteraction(self.context, self, ">>>", message=msg)
+        return SubInteraction(self.context.log_target, self, ">>>", message=msg)
 
     def sleep(self, sleep_time: float) -> None:
         """
