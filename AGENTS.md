@@ -25,6 +25,7 @@ extending `Entity` / `WebBrowser` / `RestEntity` over calling selenium or
 | `examples.rst` | Hub for example usage; pages live in `examples/` |
 | `docs/ci-cd.md` | CI/CD notes shared with automation-traverse |
 | `docs/release-process.md` | Operator sequence for cutting a release |
+| `docs/default-behavior.md` | Default-behavior callouts prepended to GitHub Releases |
 
 ## Domain model
 

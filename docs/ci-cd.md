@@ -25,7 +25,7 @@ The operator sequence (test plan, run, merge, dispatch, verify) is in [release-p
 2. `bump2version --no-commit --no-tag`, then `uv lock`. Commit `pyproject.toml`, `.bumpversion.cfg`, and `uv.lock` together, then create the annotated tag `v<new>`.
 3. `uv build`.
 4. Publish to PyPI with trusted publishing. The workflow grants `id-token: write` and does not pass an API token. The job sets no GitHub environment. The trusted publisher on PyPI should match workflow file `publish.yml` and an empty environment.
-5. `git push --follow-tags`, then `gh release create`.
+5. `git push --follow-tags`, then `gh release create --generate-notes` with the `release-notes` block from [default-behavior.md](default-behavior.md) as the body. GitHub prepends that body to the generated pull-request list.
 6. Dispatch `docs.yml` twice, both with `--ref master`: once with `publish_ref` set to the new tag, once with no input.
 
 The PyPI upload runs before the push. A rejected upload leaves `master` unmoved, so the next dispatch retries the same version.
@@ -48,6 +48,7 @@ A push made with `GITHUB_TOKEN` does not start other workflows. The tag push fro
 - **Trusted publishing.** Uploads use `pypa/gh-action-pypi-publish` and the workflow OIDC token. This repo stopped passing `PYPI_API_TOKEN` when the upload moved ahead of the tag push. automation-traverse made the same switch in [PR #31](https://github.com/SudoVim/automation-traverse/pull/31).
 - **Publish before push.** Pushing the tag first means a rejected PyPI upload still moves `master`. This repo uploads first.
 - **Docs dispatch.** The `v1.0.6` tag did not refresh the site until the release job dispatched `docs.yml`, because a `GITHUB_TOKEN` push does not start workflows. `publish_ref` such as `v1.2.3` selects the version prefix. An empty input publishes `latest`.
+- **Default-behavior notes.** The job reads the `release-notes` block in [default-behavior.md](default-behavior.md) before it bumps the version. An empty block fails the job and leaves `master` and PyPI unchanged. The release step prepends that block to the generated notes.
 - Do not bump the package version for a docs-host change or for a change to these notes.
 
 ## Differences from automation-traverse
@@ -57,6 +58,7 @@ Compared with `master` of automation-traverse. `python.yml` and `dependabot.yml`
 | Topic | automation-entities | automation-traverse |
 |-------|---------------------|----------------------|
 | PyPI upload | Before `git push`. A rejected upload leaves `master` unmoved. | After the tag push and the GitHub release. |
+| Release notes | Generated pull-request list, with the `release-notes` block from `docs/default-behavior.md` prepended. | `gh release create --generate-notes` only. |
 | Build | `uv build` | `uv run python -m build` |
 | Docs install | `uv sync --locked` | `uv lock`, then `uv sync --locked`, so a tag whose version moved ahead of the lockfile still installs |
 | Trusted publishing | OIDC, workflow file `publish.yml`, no GitHub environment, no API token. The workflow does not comment on the publisher match. | Same action, permissions, and publisher match. The workflow comments say so ([PR #31](https://github.com/SudoVim/automation-traverse/pull/31)). |

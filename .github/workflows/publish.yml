@@ -25,6 +25,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      # Fail before the version bump. An empty block would publish a
+      # release whose generated notes never say whether a default changed.
+      - name: Check default-behavior notes
+        run: |
+          notes=$(awk '
+            /<!-- release-notes:begin -->/ {p=1; next}
+            /<!-- release-notes:end -->/ {p=0; next}
+            p {print}
+          ' docs/default-behavior.md)
+          if [ -z "$(printf '%s' "$notes" | tr -d '[:space:]')" ]; then
+            echo "docs/default-behavior.md needs a non-empty release-notes block." >&2
+            exit 1
+          fi
+
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.10"
@@ -60,8 +75,17 @@ jobs:
       - name: Push version bump + tags
         run: git push --follow-tags
 
+      # --notes-file is sent as the release body. With --generate-notes,
+      # GitHub prepends that body to the generated pull-request list.
       - name: Create GitHub Release
-        run: gh release create $(git describe --tags --abbrev=0) --generate-notes
+        run: |
+          tag=$(git describe --tags --abbrev=0)
+          awk '
+            /<!-- release-notes:begin -->/ {p=1; next}
+            /<!-- release-notes:end -->/ {p=0; next}
+            p {print}
+          ' docs/default-behavior.md > /tmp/default-behavior-notes.md
+          gh release create "$tag" --generate-notes --notes-file /tmp/default-behavior-notes.md
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
