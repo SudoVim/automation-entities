@@ -27,10 +27,17 @@ attributes, and logging still runs on the span owner.
 :attr:`Context.log_target` is the context that owns the span stack. A
 context created directly is its own log target. Each fork reports that
 same object, so two tasks that each hold a fork still compare as one
-trail. :meth:`Entity.bind` stores the log target. An entity opened on
-the parent, or constructed with a fork of the parent, keeps logging on
-that trail, and ``entity.context.config`` stays the parent's config. The
-child task reads ``fork.config`` for its own defaults.
+trail. :meth:`Entity.bind` stores the log target. ``bind`` reads
+``log_target``, so the object has to be a :class:`Context` or another
+object with that attribute. An entity opened on the parent, or
+constructed with a fork of the parent, keeps logging on that trail, and
+``entity.context.config`` is the log target's config, not the fork's
+copy. The child task reads ``fork.config`` for its own defaults.
+
+Assigning ``entity.context`` directly skips :meth:`Entity.bind`. Logging
+still follows ``context.log_target``, but ``entity.context.config`` is
+then the object that was assigned, including a fork's config. Call
+``bind`` to store the log target.
 
 .. code-block:: python
 

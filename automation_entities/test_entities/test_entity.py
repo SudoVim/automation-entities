@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from ..context import Context
-from ..entities import Entity
+from ..entities import Entity, describe
 from ..test_context import ContextTestCase
 
 
@@ -118,6 +118,48 @@ class TestBind(unittest.TestCase):
 
         self.assertEqual(0, parent.log_position)
         self.assertIs(parent, entity.interaction().context)
+
+    def test_request_result_and_describe_log_on_the_root(self) -> None:
+        parent = Context(config_defaults={"shared": "parent"})
+        child = parent.fork()
+        child.config["only"] = "child"
+
+        class Box(Entity):
+            @describe
+            def read(self) -> str:
+                return "value"
+
+        entity = Box(child, "box")
+        request = entity.request("go")
+        result = entity.result("ok")
+
+        self.assertIs(parent, request.context)
+        self.assertIs(parent, result.context)
+        self.assertEqual("parent", entity.context.config["shared"])
+        self.assertNotIn("only", entity.context.config)
+
+        with request:
+            self.assertEqual(1, parent.log_position)
+        with result as logged:
+            logged.log("done")
+            self.assertEqual(1, parent.log_position)
+        self.assertEqual("value", entity.read())
+        self.assertEqual(0, parent.log_position)
+
+    def test_assigning_context_skips_bind(self) -> None:
+        parent = Context(config_defaults={"shared": "parent"})
+        fork = parent.fork()
+        fork.config["only"] = "fork"
+        entity = Entity(parent, "Browser")
+        entity.context = fork
+
+        self.assertIs(fork, entity.context)
+        self.assertEqual("fork", entity.context.config["only"])
+        self.assertIs(parent, entity.request("go").context)
+        self.assertIs(parent, entity.result("ok").context)
+        with entity.interaction():
+            self.assertEqual(1, parent.log_position)
+        self.assertEqual(0, parent.log_position)
 
 
 class TestSleep(BaseTestCase):
