@@ -5,7 +5,7 @@ from ..context import Context, Subcontext
 
 
 class _RecordingSubcontext(Subcontext):
-    pass
+    """Distinct subclass so the test can see which span class was used."""
 
 
 class TestFork(unittest.TestCase):
@@ -94,11 +94,40 @@ class TestFork(unittest.TestCase):
         with patch("builtins.open") as mock_open:
             child.config["shared"] = "child"
             child.config["only"] = "a"
+            self.assertIsNone(child.config.filepath)
+            with self.assertRaisesRegex(
+                AssertionError, "filepath must be set before calling persist"
+            ):
+                child.config.persist()
             mock_open.assert_not_called()
 
         self.assertEqual("parent", parent.config["shared"])
         self.assertNotIn("only", parent.config)
         self.assertEqual("parent.json", parent.config.filepath)
+
+    def test_subclass_fork_keeps_the_class(self) -> None:
+        class Marked(Context):
+            def __init__(self) -> None:
+                super().__init__(config_defaults={"shared": "parent"})
+                self.marker = "marked"
+                self.notes: list[str] = []
+
+            def log(self, message: str) -> None:
+                self.notes.append(message)
+                super().log(message)
+
+        parent = Marked()
+        parent.config.filepath = "parent.json"
+        child = parent.fork()
+
+        self.assertIsInstance(child, Marked)
+        self.assertEqual("marked", child.marker)
+        self.assertIsNone(child.config.filepath)
+        self.assertIsNot(parent.config, child.config)
+        self.assertEqual("parent", child.config["shared"])
+
+        child.log("from child")
+        self.assertEqual(["from child"], parent.notes)
 
     @patch("builtins.open")
     @patch("os.path")

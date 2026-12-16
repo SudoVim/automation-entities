@@ -38,6 +38,16 @@ class TestFillMissing(unittest.TestCase):
         self.assertEqual({"x": 1}, config["fresh"])
         self.assertIsNot(incoming["fresh"], config["fresh"])
 
+    def test_keeps_existing_none_and_does_not_merge_lists(self) -> None:
+        config = Config(defaults={"empty": None, "items": [1]})
+        incoming = {"empty": "filled", "items": [2], "added": [3]}
+        config.fill_missing(incoming)
+
+        self.assertIsNone(config["empty"])
+        self.assertEqual([1], config["items"])
+        self.assertEqual([3], config["added"])
+        self.assertIsNot(incoming["added"], config["added"])
+
     def test_empty_defaults(self) -> None:
         config = Config(defaults={"key": "val"})
         config.fill_missing({})

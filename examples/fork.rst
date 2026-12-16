@@ -17,8 +17,12 @@ A fork does not.
 
 ``set_config_file`` on the fork reads and does not write. The copy already
 contains the parent's keys, and writing on load would publish those keys
-into the child's file. :meth:`~automation_entities.context.Config.persist`
-is the call that writes.
+into the child's file. The copy's file path starts unset, so
+:meth:`~automation_entities.context.Config.persist` raises until
+``set_config_file`` chooses a file. That keeps the parent's file as it was.
+
+``fork`` returns the same class it was called on. A subclass keeps its
+attributes, and logging still runs on the span owner.
 
 .. code-block:: python
 

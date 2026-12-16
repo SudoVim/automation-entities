@@ -122,9 +122,14 @@ class Context:
         log given *message* to the context
         """
         if self._span_owner is not self:
-            self._span_owner.log(message)
+            # The base writer, not owner.log. A subclass fork already ran
+            # its override; calling owner.log would run that override again.
+            Context._log_owned(self._span_owner, message)
             return
 
+        self._log_owned(message)
+
+    def _log_owned(self, message: str) -> None:
         spaces = " " * (self.log_position * self.CONTEXT_DEPTH)
         print(f"{spaces}{message}")
 
@@ -147,8 +152,12 @@ class Context:
         :returns: subcontext object
         """
         if self._span_owner is not self:
-            return self._span_owner.subcontext(message)
+            # Base opener, not owner.subcontext, for the same reason as log.
+            return Context._open_subcontext(self._span_owner, message)
 
+        return self._open_subcontext(message)
+
+    def _open_subcontext(self, message: str) -> Subcontext:
         self.log(message)
         return self.subcontext_class(self)
 
@@ -169,21 +178,28 @@ class Context:
         Return a context that logs on this trail and holds its own config.
 
         The copy shares this context's span stack: :attr:`log_position`
-        and :meth:`subcontext` move the same trail. :attr:`config` is a
-        deep copy of this context's config, so writing a key on the fork
-        leaves this config as it was. Nested mappings on the two configs
-        are different objects.
+        and :meth:`subcontext` move the same trail. It is an instance of
+        this context's class, so a subclass keeps its own attributes.
+        :attr:`config` is a deep copy, so writing a key on the fork leaves
+        this config as it was. Nested mappings on the two configs are
+        different objects. The copy's file path starts unset, so
+        :meth:`Config.persist` cannot write this context's file.
 
         :meth:`set_config_file` on the returned context reads and does not
-        write. :meth:`Config.persist` is the call that writes.
+        write. :meth:`Config.persist` is the call that writes, after that
+        path is set.
 
         :rtype: Context
         """
         owner = self._span_owner
-        forked = Context.__new__(Context)
+        # Keep the subclass and its attributes. __new__(Context) would drop
+        # them, and traverse calls those methods on the fork.
+        forked = copy.copy(self)
         forked._span_owner = owner
-        forked.subcontext_class = owner.subcontext_class
         forked.config = copy.deepcopy(self.config)
+        # deepcopy keeps the parent's path. persist() would then overwrite
+        # that file with the fork's keys.
+        forked.config.filepath = None
         return forked
 
 
