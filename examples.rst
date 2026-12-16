@@ -25,6 +25,7 @@ specific case of the waits inside them.
    examples/fanout
    examples/logged_assertion
    examples/configuration
+   examples/fork
 
 .. toctree::
    :maxdepth: 2
