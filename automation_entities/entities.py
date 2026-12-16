@@ -102,7 +102,9 @@ class Entity(object):
     with the entity can be described in such a way where the automated
     routine can be debugged after the fact without the need to reproduce it.
 
-    :param Context context: context to associate with this entity
+    :param Context context: context to associate with this entity. Logging
+        uses that context's log target, and listeners registered there
+        receive each interaction, request, and result.
     :param str name: name of this entity to use in logging
 
     .. autoattribute:: context

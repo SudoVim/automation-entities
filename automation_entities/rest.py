@@ -37,6 +37,9 @@ class RestEntity(Entity):
         """
         send the given :class:`requests.Request` or
         :class:`requests.PreparedRequest`
+
+        The response body is logged as a message on the result span.
+        Listeners on the log target receive that message.
         """
         with self.interaction():
             self.request(f"{request.method} {request.url}")

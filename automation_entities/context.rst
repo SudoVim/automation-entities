@@ -12,6 +12,9 @@ Classes
 .. autoclass:: Context
 .. autoclass:: Config
 .. autoclass:: Subcontext
+.. autoclass:: LogLevel
+    :members:
+.. autoclass:: ContextListener
 
 Functions
 =========

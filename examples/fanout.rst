@@ -2,75 +2,58 @@
 A context that fans out
 =======================
 
-A task runner subclasses :class:`~automation_entities.context.Context` so one
-log call reaches every configured emitter, and subclasses
-:class:`~automation_entities.context.Subcontext` so entering and leaving a
-block moves every emitter together. The emitter here is only the interface
-those overrides call.
+Register a :class:`~automation_entities.context.ContextListener` on the
+context. One call notifies each listener of a single event: a message
+with a level, a span enter, the matching span exit, a file artifact, or
+a structured result. Subclassing
+:class:`~automation_entities.context.Context` is not required.
+``subcontext_class`` remains available when the span object itself has
+to change.
+
+The context still prints the indented trail. A listener that wants its
+own copy prints from ``log_message`` only. The span header is that
+message. ``enter_span`` is the same header again as a depth change, so
+printing both records the line twice. ``request`` prints a header
+without entering the block, and that line is only a message.
 
 .. code-block:: python
 
-    from typing import Any, Protocol
-
-    from automation_entities.context import Context, Subcontext
+    from automation_entities.context import Context, ContextListener, LogLevel
 
 
-    class Emitter(Protocol):
-        # The only surface FanoutContext calls. A real emitter prints or writes a file.
-        def log_message(self, message: str) -> None: ...
-        def push(self) -> None: ...
-        def pop(self, level: int) -> None: ...
+    class Memory(ContextListener):
+        def __init__(self) -> None:
+            self.events: list[tuple[str, object]] = []
+
+        def log_message(self, level: LogLevel, message: str) -> None:
+            self.events.append(("message", (level, message)))
+
+        def enter_span(self, level: LogLevel, message: str) -> None:
+            # Same text as the log_message just recorded. Kept for the tree.
+            self.events.append(("enter", (level, message)))
+
+        def exit_span(self, depth: int) -> None:
+            # depth is the indent to restore, not the span's severity.
+            self.events.append(("exit", depth))
+
+        def log_result(self, result: object) -> None:
+            self.events.append(("result", result))
 
 
-    class FanoutContext(Context):
-        def __init__(self, config_defaults: dict | None = None):
-            super().__init__(config_defaults)
-            self.emitters: list[Emitter] = []
+    context = Context()
+    listener = Memory()
+    context.add_listener(listener)
+    context.log("ready", level="info")
+    with context.subcontext("setup Download", level="procedure"):
+        context.log_result({"status": "saved"})
 
-        def add_emitter(self, emitter: Emitter) -> None:
-            self.emitters.append(emitter)
-
-        def log(self, message: str) -> None:
-            # stdout and every emitter see the same line.
-            super().log(message)
-            for emitter in self.emitters:
-                emitter.log_message(message)
-
-        def subcontext(self, message: str) -> "FanoutSubcontext":
-            # Log the header at the current indent. __enter__ deepens the trail.
-            # Do not call self.log here: that would notify each emitter twice.
-            super().log(message)
-            for emitter in self.emitters:
-                emitter.log_message(message)
-            return FanoutSubcontext(self, self)
-
-
-    class FanoutSubcontext(Subcontext):
-        def __init__(self, context: Context, owner: FanoutContext):
-            super().__init__(context)
-            self.owner = owner
-
-        def __enter__(self) -> "FanoutSubcontext":
-            # super increments log_position. Emitters move in with it.
-            _ = super().__enter__()
-            for emitter in self.owner.emitters:
-                emitter.push()
-            return self
-
-        def __exit__(self, *args: Any) -> None:
-            super().__exit__(*args)
-            # log_position is back to the outer level after the super call.
-            for emitter in self.owner.emitters:
-                emitter.pop(self.owner.log_position)
-
-Tasks then log procedure, success, and failure text on that context, and wrap
-``setup`` and ``run`` in a subcontext:
+Levels are ``debug``, ``procedure``, ``info``, ``skip``, ``success``,
+``error``, ``fail``, and ``catastrophic``. A task runner keeps its own
+destination classes and registers them. Procedure headers name the phase:
 
 .. code-block:: python
 
-    # The header names the phase, so a failure in the trail shows which one it was.
-    with task.context.subcontext(f"setup {task}"):
+    with task.context.subcontext(f"setup {task}", level="procedure"):
         task.setup()
-    with task.context.subcontext(f"run {task}"):
+    with task.context.subcontext(f"run {task}", level="procedure"):
         task.run()
-
