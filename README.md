@@ -7,6 +7,14 @@ interacted with, it leaves a log trail that describes each interaction in
 enough detail that the user can go in after the fact and figure out what went
 wrong - if anything.
 
+## Releases
+
+Notes for each version are on the
+[GitHub Releases](https://github.com/SudoVim/automation-entities/releases)
+page. The release job builds those notes from merged pull requests and
+prepends the default-behavior section marked in
+[`docs/default-behavior.md`](docs/default-behavior.md).
+
 ## Install
 
 Requires Python 3.10+. From a checkout of this repository:

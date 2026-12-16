@@ -26,6 +26,8 @@ Add `docs/release-test-plan-v<version>.md` on its own pull request. The 1.1.0 pl
 
 The plan names the last release, the next version, and the bump input. It says the version files stay on the last release until `publish.yml` is dispatched. It lists the console checks for behavior since the last tag. The browser sections need Chrome or Chromium on the machine that runs them.
 
+The same pull request edits the marked block in [default-behavior.md](default-behavior.md). `publish.yml` prepends that block to the generated GitHub Release notes. The block starts with the heading `Default behavior`, names this version, and states each default that changed for existing callers. When no default changed, the block says so. The job stops before the version bump when the block is empty. After the release, copy the block under a version heading on that page and replace the marked block with the text for the following release.
+
 That pull request leaves the version files unchanged. Python CI (`check-merge` on 3.10–3.14) and the docs preview should be green before it is merged.
 
 ## 2. Run the plan and post the result
@@ -74,14 +76,14 @@ gh workflow run publish.yml --repo SudoVim/automation-entities --ref master -f v
 
 Watch the run until it finishes. For 1.1.0 that was [run 49541027606](https://github.com/SudoVim/automation-entities/actions/runs/49541027606).
 
-The job bumps the version, updates the lockfile, commits, creates the annotated tag, builds, uploads to PyPI, pushes the commit and tag, opens the GitHub Release, and dispatches `docs.yml` twice. A rejected upload leaves `master` unmoved. The job steps and the failure modes are in [ci-cd.md](ci-cd.md).
+The job bumps the version, updates the lockfile, commits, creates the annotated tag, builds, uploads to PyPI, pushes the commit and tag, opens the GitHub Release with the default-behavior block prepended to the generated notes, and dispatches `docs.yml` twice. A rejected upload leaves `master` unmoved. The job steps and the failure modes are in [ci-cd.md](ci-cd.md).
 
 ## 5. Verify the release
 
 After the publish job succeeds:
 
 - `master` has a commit `Bump version: <old> → <new>`, and `pyproject.toml` shows `<new>`
-- `gh release view v<new>` is a published release
+- `gh release view v<new>` is a published release, and the body starts with the Default behavior block from [default-behavior.md](default-behavior.md), then the generated pull-request list
 - `https://pypi.org/pypi/automation-entities/<new>/json` lists the wheel and the sdist
 - both docs runs succeed: one publishes `automation-entities/<new>`, the other publishes `automation-entities/latest`
 - these pages return 200 and the title is `Automation Entities <new> documentation`:
