@@ -1,16 +1,14 @@
 # Release test plan for 1.2.0
 
-Run this from a console before any release action. The last release is `v1.1.0` (git tag, GitHub Release, and the version those artifacts published). Behavior since that tag is a minor bump, so this release is **1.2.0**.
+Run this from a console before any release action. The last release is `v1.1.0` (git tag, GitHub Release, and `version` in `pyproject.toml` / `.bumpversion.cfg`). Behavior since that tag ships as a minor bump, so the next release is **1.2.0**.
 
-This pull request already sets `1.2.0` in `pyproject.toml`, `.bumpversion.cfg`, and `uv.lock`, the same three files `Bump version: 1.0.6 → 1.1.0` (`3216cf8`) changed. It does not create the tag, the GitHub Release, or a PyPI upload.
-
-Do not dispatch `.github/workflows/publish.yml` for this release. That job runs `bump2version` before it tags, so `version=minor` would publish `1.3.0` and `version=patch` would publish `1.2.1`.
+This plan does not change the version. `pyproject.toml` stays `1.1.0` until `.github/workflows/publish.yml` is dispatched with `minor`. That workflow runs `bump2version`, updates `uv.lock`, tags `v1.2.0`, and publishes. Dispatch it only after these checks pass and this plan is approved. Until then, `importlib.metadata.version("automation-entities")` reads `1.1.0`. This plan does not check that string.
 
 ## Setup
 
 ```bash
-git fetch origin cursor/release-1-2-0-f378
-git checkout cursor/release-1-2-0-f378
+git checkout master
+git pull origin master
 uv sync --locked
 make test
 ```
