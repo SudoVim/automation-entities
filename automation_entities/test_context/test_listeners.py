@@ -1,5 +1,6 @@
 import io
 import unittest
+import warnings
 from unittest.mock import MagicMock, patch
 
 from ..context import Context, ContextListener, LogLevel, Subcontext
@@ -275,6 +276,8 @@ class TestListeners(unittest.TestCase):
 
     def test_binary_log_file_writes_bytes(self) -> None:
         class Binary(ContextListener):
+            supports_binary = True
+
             def __init__(self) -> None:
                 self.handle = io.BytesIO()
                 self.opened: list[tuple[str, str, str]] = []
@@ -288,12 +291,17 @@ class TestListeners(unittest.TestCase):
                 return self.handle
 
         class TextOnly(ContextListener):
+            def __init__(self) -> None:
+                self.calls = 0
+
             def open_file(self, description: str, extension: str, mode: str) -> None:
+                self.calls += 1
                 return None
 
         context = Context()
         binary = Binary()
-        context.add_listener(TextOnly())
+        text = TextOnly()
+        context.add_listener(text)
         context.add_listener(binary)
 
         with context.log_file("shot", "png", "wb") as handle:
@@ -304,8 +312,168 @@ class TestListeners(unittest.TestCase):
         self.assertEqual(4, written)
         self.assertEqual(b"\x89PNG", stored)
         self.assertEqual([("shot", "png", "wb")], binary.opened)
+        self.assertEqual(0, text.calls)
 
-    def test_binary_log_file_without_a_listener_discards_bytes(self) -> None:
+    def test_text_log_file_still_writes_str(self) -> None:
+        with self.context.log_file("note", "txt") as handle:
+            written = handle.write("hello")
+            stored = self.heard.files[0][3].getvalue()
+
+        self.assertEqual(5, written)
+        self.assertEqual("hello", stored)
+        self.assertEqual(("note", "txt", "w"), self.heard.files[0][:3])
+
+    def test_binary_skips_listeners_that_do_not_opt_in(self) -> None:
+        class Asked(ContextListener):
+            def open_file(self, description: str, extension: str, mode: str) -> None:
+                raise AssertionError(f"open_file was called for {mode}")
+
+        context = Context()
+        context.add_listener(Asked())
+        context.add_listener(self.heard)
+
+        with context.log_file("shot", "png", "wb") as handle:
+            self.assertEqual(4, handle.write(b"\x89PNG"))
+
+        self.assertEqual([], [item for item in self.heard.files if item[2] == "wb"])
+
+    def test_binary_opt_in_that_returns_text_is_skipped(self) -> None:
+        class TextBinary(ContextListener):
+            supports_binary = True
+
+            def __init__(self) -> None:
+                self.handle = io.StringIO()
+
+            def open_file(
+                self, description: str, extension: str, mode: str
+            ) -> io.StringIO:
+                return self.handle
+
+        class Binary(ContextListener):
+            supports_binary = True
+
+            def __init__(self) -> None:
+                self.handle = io.BytesIO()
+
+            def open_file(
+                self, description: str, extension: str, mode: str
+            ) -> io.BytesIO:
+                return self.handle
+
+        context = Context()
+        text = TextBinary()
+        binary = Binary()
+        context.add_listener(text)
+        context.add_listener(binary)
+
+        with context.log_file("shot", "png", "wb") as handle:
+            written = handle.write(b"\x89PNG")
+            stored = binary.handle.getvalue()
+
+        self.assertEqual(4, written)
+        self.assertEqual(b"\x89PNG", stored)
+        self.assertTrue(text.handle.closed)
+
+    def test_write_type_error_is_dropped(self) -> None:
+        class Handle:
+            def __init__(self) -> None:
+                self.closed = False
+
+            def write(self, data: object) -> int:
+                raise TypeError("rejected")
+
+            def close(self) -> None:
+                self.closed = True
+
+        class Opens(ContextListener):
+            supports_binary = True
+
+            def __init__(self) -> None:
+                self.handle = Handle()
+
+            def open_file(self, description: str, extension: str, mode: str) -> Handle:
+                return self.handle
+
+        class Binary(ContextListener):
+            supports_binary = True
+
+            def __init__(self) -> None:
+                self.handle = io.BytesIO()
+
+            def open_file(
+                self, description: str, extension: str, mode: str
+            ) -> io.BytesIO:
+                return self.handle
+
+        context = Context()
+        bad = Opens()
+        binary = Binary()
+        context.add_listener(bad)
+        context.add_listener(binary)
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            with context.log_file("shot", "png", "wb") as handle:
+                written = handle.write(b"\x89PNG")
+                stored = binary.handle.getvalue()
+
+        self.assertEqual(4, written)
+        self.assertEqual(b"\x89PNG", stored)
+        self.assertTrue(bad.handle.closed)
+        self.assertTrue(
+            any(
+                issubclass(item.category, UserWarning)
+                and "rejected the log_file write" in str(item.message)
+                for item in caught
+            )
+        )
+
+    def test_wrong_kind_is_closed_and_skipped(self) -> None:
+        class Named:
+            def __init__(self, mode: str) -> None:
+                self.mode = mode
+                self.closed = False
+
+            def write(self, data: object) -> int:
+                raise AssertionError("rejected handle was written")
+
+            def close(self) -> None:
+                self.closed = True
+
+        class OpensNamed(ContextListener):
+            supports_binary = True
+
+            def __init__(self) -> None:
+                self.handle = Named("w")
+
+            def open_file(self, description: str, extension: str, mode: str) -> Named:
+                return self.handle
+
+        class OpensBytes(ContextListener):
+            def __init__(self) -> None:
+                self.handle = io.BytesIO()
+
+            def open_file(
+                self, description: str, extension: str, mode: str
+            ) -> io.BytesIO:
+                return self.handle
+
+        named = OpensNamed()
+        binary_context = Context()
+        binary_context.add_listener(named)
+        with binary_context.log_file("shot", "png", "wb") as handle:
+            self.assertEqual(4, handle.write(b"\x89PNG"))
+        self.assertTrue(named.handle.closed)
+
+        binary = OpensBytes()
+        text_context = Context()
+        text_context.add_listener(binary)
+        text_context.add_listener(self.heard)
+        with text_context.log_file("note", "txt") as handle:
+            self.assertEqual(5, handle.write("hello"))
+            stored = self.heard.files[-1][3].getvalue()
+        self.assertEqual("hello", stored)
+        self.assertTrue(binary.handle.closed)
         context = Context()
         with context.log_file("shot", "png", "wb") as handle:
             self.assertEqual(4, handle.write(b"\x89PNG"))

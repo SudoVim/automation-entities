@@ -687,11 +687,13 @@ class WebBrowser(Entity):
         :meth:`~automation_entities.context.Context.log_file` with
         extension ``png`` and mode ``wb``. *name* is that artifact's
         description. It defaults to the filename stem of *path*, or
-        ``screenshot`` when *path* is omitted. A listener returns a
-        binary file from
-        :meth:`~automation_entities.context.ContextListener.open_file`
-        to store it, or ``None`` to skip. With no listener, the write is
-        discarded and the returned bytes are unchanged.
+        ``screenshot`` when *path* is omitted. Only a listener with
+        :attr:`~automation_entities.context.ContextListener.supports_binary`
+        set true is asked. It returns a binary file from
+        :meth:`~automation_entities.context.ContextListener.open_file`,
+        or ``None`` to skip. A text file returned for this mode is
+        closed and skipped. With no listener, the write is discarded
+        and the returned bytes are unchanged.
 
         This is the page on screen at the call. A route that has already
         changed is not reconstructed. Pair it with

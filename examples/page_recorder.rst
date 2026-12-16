@@ -7,8 +7,12 @@ Screenshots and routes
 :meth:`~automation_entities.web_browser.WebBrowser.screenshot` is a PNG of
 the current viewport. The bytes come back to the caller. A path writes that
 same PNG, and :meth:`~automation_entities.context.Context.log_file` offers it
-to listeners as ``png`` in mode ``wb``. A listener that does not store binary
-files returns ``None``. With no listener, the artifact is discarded and the
+to listeners as ``png`` in mode ``wb``. A listener stores that file by setting
+:attr:`~automation_entities.context.ContextListener.supports_binary` and
+returning a binary file from
+:meth:`~automation_entities.context.ContextListener.open_file`. Listeners
+left at the default are not asked. A text file returned for ``wb`` is closed
+and skipped. With no accepting listener, the artifact is discarded and the
 returned bytes are unchanged.
 :meth:`~automation_entities.web_browser.Element.screenshot` is one element,
 written only to a path.

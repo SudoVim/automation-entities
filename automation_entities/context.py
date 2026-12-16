@@ -7,10 +7,12 @@ that will be expanded upon in the higher up :class:`entities.Entity` class.
 import collections.abc
 import copy
 import enum
+import io
 import json
 import os
 import traceback
 import typing
+import warnings
 
 
 class LogLevel(enum.Enum):
@@ -58,12 +60,23 @@ class ContextListener:
     that raises is reported and skipped, so it does not drop the rest of the
     trail or the other listeners.
 
+    Binary artifacts are offered only when :attr:`supports_binary` is
+    true. A page screenshot is one of those. Other listeners are not
+    asked to open them.
+
+    .. autoattribute:: supports_binary
+
     .. automethod:: log_message
     .. automethod:: enter_span
     .. automethod:: exit_span
     .. automethod:: open_file
     .. automethod:: log_result
     """
+
+    #: When false, a binary :meth:`Context.log_file` mode skips this
+    #: listener. Set this true and return a binary file from
+    #: :meth:`open_file` to store ``bytes``, such as a PNG screenshot.
+    supports_binary: bool = False
 
     def log_message(self, level: "LogLevel", message: str) -> None:
         """
@@ -102,8 +115,11 @@ class ContextListener:
         return a file the caller will write, or ``None`` to skip the artifact
 
         *mode* is how the caller writes. ``"w"`` is text. ``"wb"`` is
-        binary, and the caller writes ``bytes``. Return a file opened for
-        that mode, or ``None`` when this listener does not store it.
+        binary, and the caller writes ``bytes``. Binary modes are not
+        delivered unless :attr:`supports_binary` is true. Return a file
+        opened for that mode, or ``None`` when this listener does not
+        store it. A text file returned for a binary mode is closed and
+        skipped.
 
         The caller closes the file.
         """
@@ -132,7 +148,19 @@ class _ListenerFile:
         if not self._files:
             return len(data)
 
-        return min(handle.write(data) for handle in self._files)
+        written: typing.List[int] = []
+        kept: typing.List[typing.Any] = []
+        for handle in self._files:
+            try:
+                written.append(handle.write(data))
+            except TypeError:
+                _close_rejected_handle(handle)
+                continue
+            kept.append(handle)
+        self._files = kept
+        if not written:
+            return len(data)
+        return min(written)
 
     def writelines(self, lines: typing.Iterable[typing.Union[str, bytes]]) -> None:
         for line in lines:
@@ -161,6 +189,36 @@ class _ListenerFile:
 
     def __exit__(self, *args: typing.Any) -> None:
         self.close()
+
+
+def _handle_matches_mode(handle: typing.Any, mode: str) -> bool:
+    """True when *handle* can accept writes for *mode*.
+
+    A :class:`io.TextIOBase` does not accept a binary mode. A
+    :class:`io.RawIOBase` or :class:`io.BufferedIOBase` does not accept
+    a text mode. Otherwise a string ``mode`` attribute is compared.
+    A handle with neither of those shapes is accepted.
+    """
+    binary = "b" in mode
+    if binary and isinstance(handle, io.TextIOBase):
+        return False
+    if not binary and isinstance(handle, (io.RawIOBase, io.BufferedIOBase)):
+        return False
+    file_mode = getattr(handle, "mode", None)
+    if isinstance(file_mode, str):
+        return ("b" in file_mode) == binary
+    return True
+
+
+def _close_rejected_handle(handle: typing.Any) -> None:
+    try:
+        handle.close()
+    except Exception:
+        traceback.print_exc()
+    warnings.warn(
+        "closed a listener file that rejected the log_file write",
+        stacklevel=3,
+    )
 
 
 def _coerce_level(level: typing.Union["LogLevel", str]) -> "LogLevel":
@@ -466,21 +524,47 @@ class Context:
         span.level = level
         return span
 
+    @typing.overload
+    def log_file(
+        self,
+        description: str,
+        extension: str,
+        mode: typing.Literal["w", "a", "x"] = "w",
+    ) -> typing.IO[str]: ...
+
+    @typing.overload
+    def log_file(
+        self,
+        description: str,
+        extension: str,
+        mode: typing.Literal["wb", "ab", "xb"],
+    ) -> typing.IO[bytes]: ...
+
+    @typing.overload
+    def log_file(
+        self, description: str, extension: str, mode: str
+    ) -> typing.IO[typing.Any]: ...
+
     def log_file(
         self, description: str, extension: str, mode: str = "w"
-    ) -> typing.Union[typing.IO[str], typing.IO[bytes]]:
+    ) -> typing.IO[typing.Any]:
         """
         Open a file artifact named by *description* and *extension*.
 
-        *mode* is passed to each listener. ``"w"`` (the default) is text,
-        and the caller writes ``str``. ``"wb"`` is binary, and the caller
-        writes ``bytes``. A listener returns a file opened for that mode,
-        or ``None`` to skip.
+        *mode* is passed to each listener that accepts it. ``"w"`` (the
+        default), ``"a"``, and ``"x"`` are text, and the caller writes
+        ``str``. ``"wb"``, ``"ab"``, and ``"xb"`` are binary, and the
+        caller writes ``bytes``. Any other *mode* is passed through.
 
-        Each listener that returns a file from
-        :meth:`ContextListener.open_file` receives the writes. A listener
-        that returns ``None`` is skipped. The returned object can be used
-        when no listener stores the file: writes are discarded.
+        A listener with :attr:`ContextListener.supports_binary` left
+        false is not asked to open a binary mode. Each listener that
+        returns a file from :meth:`ContextListener.open_file` receives
+        the writes. A listener that returns ``None`` is skipped. A file
+        of the wrong kind (text for a binary mode, or binary for a text
+        mode) is closed and skipped. A file that raises ``TypeError``
+        from ``write`` is closed, warned about, and dropped. The
+        returned object can be used when no listener stores the file:
+        writes are discarded.
 
         :returns: file object to write, then close
         """
@@ -496,14 +580,24 @@ class Context:
     ) -> "_ListenerFile":
         files: typing.List[typing.Any] = []
         try:
+            binary = "b" in mode
             for listener in list(self._listeners):
+                if binary and not getattr(listener, "supports_binary", False):
+                    continue
                 try:
                     opened = listener.open_file(description, extension, mode)
                 except Exception:
                     traceback.print_exc()
                     continue
-                if opened is not None:
-                    files.append(opened)
+                if opened is None:
+                    continue
+                if not _handle_matches_mode(opened, mode):
+                    try:
+                        opened.close()
+                    except Exception:
+                        traceback.print_exc()
+                    continue
+                files.append(opened)
         except BaseException:
             for handle in files:
                 try:

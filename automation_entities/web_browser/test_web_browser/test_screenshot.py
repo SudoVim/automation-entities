@@ -1,5 +1,8 @@
+import io
 from unittest.mock import MagicMock, patch
 
+from ...context import Context, ContextListener
+from ..web_browser import WebBrowser
 from .common import WebBrowserTestCase
 
 
@@ -100,3 +103,35 @@ class TestScreenshot(WebBrowserTestCase):
             self.web_browser.screenshot()
 
         self.context.log_file.assert_not_called()
+
+    def test_text_listener_does_not_break_the_png(self) -> None:
+        class TextBinary(ContextListener):
+            supports_binary = True
+
+            def __init__(self) -> None:
+                self.handle = io.StringIO()
+                self.calls = 0
+
+            def open_file(
+                self, description: str, extension: str, mode: str
+            ) -> io.StringIO:
+                self.calls += 1
+                return self.handle
+
+        class Silent(ContextListener):
+            def open_file(self, description: str, extension: str, mode: str) -> None:
+                raise AssertionError("binary log_file asked a text listener")
+
+        context = Context()
+        text = TextBinary()
+        context.add_listener(Silent())
+        context.add_listener(text)
+        browser = WebBrowser(context, self.baseurl)
+        browser._driver = self.driver
+        self.driver.get_screenshot_as_png.return_value = b"\x89PNG"
+
+        png = browser.screenshot()
+
+        self.assertEqual(b"\x89PNG", png)
+        self.assertEqual(1, text.calls)
+        self.assertTrue(text.handle.closed)
