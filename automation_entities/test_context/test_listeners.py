@@ -2,7 +2,7 @@ import io
 import unittest
 from unittest.mock import MagicMock, patch
 
-from ..context import Context, ContextListener, LogLevel
+from ..context import Context, ContextListener, LogLevel, Subcontext
 from ..entities import Entity, describe
 from ..rest import RestEntity
 
@@ -172,3 +172,103 @@ class TestListeners(unittest.TestCase):
             self.heard.messages,
         )
         self.assertIn((LogLevel.INFO, '{"ok": true}'), self.heard.messages)
+
+    def test_span_log_can_set_a_level(self) -> None:
+        with self.context.subcontext("block") as span:
+            span.log("deep", level="debug")
+
+        self.assertIn((LogLevel.DEBUG, "deep"), self.heard.messages)
+
+    def test_one_listener_failing_does_not_skip_the_next(self) -> None:
+        class Boom(ContextListener):
+            def log_message(self, level: LogLevel, message: str) -> None:
+                raise RuntimeError("listener failed")
+
+            def enter_span(self, level: LogLevel, message: str) -> None:
+                raise RuntimeError("enter failed")
+
+        self.context.add_listener(Boom())
+        other = Recording()
+        self.context.add_listener(other)
+
+        with self.context.subcontext("block"):
+            self.context.log("inside")
+
+        self.assertEqual(0, self.context.log_position)
+        self.assertIn((LogLevel.INFO, "inside"), other.messages)
+        self.assertIn((LogLevel.INFO, "block"), other.enters)
+        self.assertEqual([0], other.exits)
+
+    def test_enter_failure_restores_the_indent(self) -> None:
+        with patch.object(
+            self.context, "_notify_enter", side_effect=RuntimeError("boom")
+        ):
+            with self.assertRaisesRegex(RuntimeError, "boom"):
+                with self.context.subcontext("block"):
+                    pass
+
+        self.assertEqual(0, self.context.log_position)
+
+    def test_legacy_log_override_accepts_one_argument(self) -> None:
+        class Legacy(Context):
+            def __init__(self) -> None:
+                super().__init__()
+                self.seen: list[str] = []
+
+            def log(self, message: str) -> None:
+                self.seen.append(message)
+                super().log(message)
+
+            def subcontext(self, message: str) -> Subcontext:
+                return super().subcontext(message)
+
+        legacy = Legacy()
+        legacy.add_listener(self.heard)
+        with legacy.subcontext("block"):
+            legacy.log("inside")
+        child = legacy.fork()
+        child.log("from child")
+
+        self.assertEqual(["block", "inside", "from child"], legacy.seen)
+        self.assertIn((LogLevel.INFO, "inside"), self.heard.messages)
+        self.assertIn((LogLevel.INFO, "from child"), self.heard.messages)
+
+    def test_equal_listeners_are_both_kept(self) -> None:
+        class Same(ContextListener):
+            def __init__(self) -> None:
+                self.count = 0
+
+            def __eq__(self, other: object) -> bool:
+                return isinstance(other, Same)
+
+            def log_message(self, level: LogLevel, message: str) -> None:
+                self.count += 1
+
+        first = Same()
+        second = Same()
+        self.context.add_listener(first)
+        self.context.add_listener(second)
+        self.context.log("once")
+
+        self.assertEqual(1, first.count)
+        self.assertEqual(1, second.count)
+
+    def test_close_continues_after_one_handle_fails(self) -> None:
+        class Bad(io.StringIO):
+            def close(self) -> None:
+                super().close()
+                raise RuntimeError("close failed")
+
+        class OpensBad(ContextListener):
+            def open_file(self, description: str, extension: str, mode: str) -> Bad:
+                return Bad()
+
+        other = Recording()
+        self.context.add_listener(OpensBad())
+        self.context.add_listener(other)
+        handle = self.context.log_file("shot", "txt")
+        handle.write("pixels")
+        with self.assertRaisesRegex(RuntimeError, "close failed"):
+            handle.close()
+
+        self.assertTrue(other.files[0][3].closed)

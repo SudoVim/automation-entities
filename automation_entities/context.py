@@ -9,6 +9,7 @@ import copy
 import enum
 import json
 import os
+import traceback
 import typing
 
 
@@ -50,8 +51,12 @@ class ContextListener:
     One event per log call on a :class:`Context`.
 
     Override the hooks this listener cares about. The others do nothing.
-    The context still prints the indented trail. A listener that wants its
-    own copy prints from :meth:`log_message` and :meth:`enter_span`.
+    The context still prints the indented trail. A listener that prints its
+    own copy prints from :meth:`log_message` only. That hook does not include
+    the indent; follow depth with :meth:`enter_span` and :meth:`exit_span`.
+    Printing :meth:`enter_span` as well records the header twice. A listener
+    that raises is reported and skipped, so it does not drop the rest of the
+    trail or the other listeners.
 
     .. automethod:: log_message
     .. automethod:: enter_span
@@ -67,7 +72,9 @@ class ContextListener:
         ``request`` prints through :meth:`Context.subcontext` without
         entering the block, so the header has to be delivered when it is
         printed. A listener that prints the trail prints this hook and
-        does not also print :meth:`enter_span`.
+        does not also print :meth:`enter_span`. The text has no indent.
+        The indent is the span depth from :meth:`enter_span` and
+        :meth:`exit_span`.
         """
 
     def enter_span(self, level: "LogLevel", message: str) -> None:
@@ -122,9 +129,27 @@ class _ListenerFile:
 
         return min(handle.write(data) for handle in self._files)
 
-    def close(self) -> None:
+    def writelines(self, lines: typing.Iterable[str]) -> None:
+        for line in lines:
+            self.write(line)
+
+    def flush(self) -> None:
         for handle in self._files:
-            handle.close()
+            flush = getattr(handle, "flush", None)
+            if flush is not None:
+                flush()
+
+    def close(self) -> None:
+        # One handle failing must not leave the others open.
+        first: typing.Optional[BaseException] = None
+        for handle in self._files:
+            try:
+                handle.close()
+            except Exception as exc:
+                if first is None:
+                    first = exc
+        if first is not None:
+            raise first
 
     def __enter__(self) -> "_ListenerFile":
         return self
@@ -174,25 +199,47 @@ class Subcontext:
         self.header = None
         self.level = LogLevel.INFO
 
-    def log(self, msg: str) -> None:
+    def log(
+        self,
+        msg: str,
+        level: typing.Optional[typing.Union[LogLevel, str]] = None,
+    ) -> None:
         """
         Log given *msg* as a result of an interaction with this subcontext.
+
+        *level* defaults to ``info``. It is delivered through
+        :meth:`Context.log` with one positional argument, so a subclass
+        that still accepts only the message does not raise.
         """
         assert (
             self.log_position is not None
         ), "log must only be called in conjunction with __enter__"
-        self.context.log(msg)
+        resolved = LogLevel.INFO if level is None else _coerce_level(level)
+        self.context._pending_level = resolved
+        try:
+            self.context.log(msg)
+        finally:
+            self.context.__dict__.pop("_pending_level", None)
 
     def __enter__(self) -> "Subcontext":
         assert not self.already_entered, "a subcontext may only be entered once"
 
-        self.log_position = self.context.log_position
+        saved = self.context.log_position
+        self.log_position = saved
         self.already_entered = True
-        self.context.log_position += 1
-        # A hand-built subcontext has no header. Only a span opened by
-        # Context.subcontext notifies listeners, and it notifies once.
-        if self.header is not None:
-            self.context._notify_enter(self.level, self.header)
+        self.context.log_position = saved + 1
+        try:
+            # A hand-built subcontext has no header. Only a span opened by
+            # Context.subcontext notifies listeners, and it notifies once.
+            if self.header is not None:
+                self.context._notify_enter(self.level, self.header)
+        except BaseException:
+            # __exit__ does not run when __enter__ raises, so put the indent
+            # back before the error leaves.
+            self.context.log_position = saved
+            self.log_position = None
+            self.already_entered = False
+            raise
         return self
 
     def __exit__(self, *args, **kwds) -> None:
@@ -293,8 +340,11 @@ class Context:
         each event twice.
         """
         listeners = self.log_target._listeners
-        if listener not in listeners:
-            listeners.append(listener)
+        # Identity, not equality. A listener that defines __eq__ must not
+        # hide a different instance that compares equal.
+        if any(existing is listener for existing in listeners):
+            return
+        listeners.append(listener)
 
     def log(
         self,
@@ -333,24 +383,33 @@ class Context:
 
     def _log_owned(self, message: str, level: LogLevel) -> None:
         self._write_line(message)
-        for listener in self._listeners:
-            listener.log_message(level, message)
+        self._notify_listeners(lambda listener: listener.log_message(level, message))
+
+    def _notify_listeners(
+        self, notify: typing.Callable[[ContextListener], None]
+    ) -> None:
+        # A listener must not skip the others or replace the caller's exception.
+        for listener in list(self.log_target._listeners):
+            try:
+                notify(listener)
+            except Exception:
+                traceback.print_exc()
 
     def _write_line(self, message: str) -> None:
         spaces = " " * (self.log_position * self.CONTEXT_DEPTH)
         print(f"{spaces}{message}")
 
     def _notify_enter(self, level: LogLevel, message: str) -> None:
-        for listener in self.log_target._listeners:
-            listener.enter_span(level, message)
+        self._notify_listeners(lambda listener: listener.enter_span(level, message))
 
     def _notify_exit(self, depth: int) -> None:
-        for listener in self.log_target._listeners:
-            listener.exit_span(depth)
+        self._notify_listeners(lambda listener: listener.exit_span(depth))
 
     def subcontext(
         self,
         message: str,
+        log_level: typing.Optional[typing.Union[LogLevel, str]] = None,
+        *,
         level: typing.Optional[typing.Union[LogLevel, str]] = None,
     ) -> Subcontext:
         """
@@ -377,7 +436,10 @@ class Context:
         :rtype: Subcontext
         :returns: subcontext object
         """
-        resolved = self._resolve_level(level)
+        # log_level is the positional name a subclass already uses.
+        # level= is the keyword in the listener examples. Either one sets it.
+        chosen = level if level is not None else log_level
+        resolved = self._resolve_level(chosen)
         if self._span_owner is not self:
             # Base opener, not owner.subcontext, for the same reason as log.
             return Context._open_subcontext(self._span_owner, message, resolved)
@@ -414,13 +476,32 @@ class Context:
         :returns: file object to write, then close
         """
         if self._span_owner is not self:
-            return self._span_owner.log_file(description, extension, mode)
+            return Context._open_log_file(
+                self._span_owner, description, extension, mode
+            )
 
+        return self._open_log_file(description, extension, mode)
+
+    def _open_log_file(
+        self, description: str, extension: str, mode: str
+    ) -> "_ListenerFile":
         files: typing.List[typing.IO[str]] = []
-        for listener in self._listeners:
-            opened = listener.open_file(description, extension, mode)
-            if opened is not None:
-                files.append(opened)
+        try:
+            for listener in list(self._listeners):
+                try:
+                    opened = listener.open_file(description, extension, mode)
+                except Exception:
+                    traceback.print_exc()
+                    continue
+                if opened is not None:
+                    files.append(opened)
+        except BaseException:
+            for handle in files:
+                try:
+                    handle.close()
+                except Exception:
+                    traceback.print_exc()
+            raise
         return _ListenerFile(files)
 
     def log_result(self, result: typing.Any) -> None:
@@ -431,11 +512,13 @@ class Context:
         the log target.
         """
         if self._span_owner is not self:
-            self._span_owner.log_result(result)
+            Context._deliver_result(self._span_owner, result)
             return
 
-        for listener in self._listeners:
-            listener.log_result(result)
+        self._deliver_result(result)
+
+    def _deliver_result(self, result: typing.Any) -> None:
+        self._notify_listeners(lambda listener: listener.log_result(result))
 
     def set_config_file(self, filepath: str) -> None:
         """
