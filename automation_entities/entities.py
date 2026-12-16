@@ -35,7 +35,11 @@ def describe(fcn: D) -> D:
         arg_str = ", ".join(arg_toks)
         if len(arg_str) > 100:
             arg_str = arg_str[:97] + "..."
-        with self.context.subcontext(f"{fcn.__qualname__}({arg_str}):") as sctx:
+        # bind stored the log target. This hop still finds it when
+        # entity.context was assigned directly and bind was skipped.
+        with self.context.log_target.subcontext(
+            f"{fcn.__qualname__}({arg_str}):"
+        ) as sctx:
             ret = fcn(self, *args, **kwds)
             try:
                 ret_str = repr(ret)
@@ -104,6 +108,7 @@ class Entity(object):
     .. autoattribute:: context
     .. autoattribute:: name
 
+    .. automethod:: bind
     .. automethod:: interaction
     .. automethod:: request
     .. automethod:: result
@@ -117,29 +122,48 @@ class Entity(object):
     name: str
 
     def __init__(self, context: Context, name: str):
-        self.context = context
         self.name = name
+        self.bind(context)
+
+    def bind(self, context: Context) -> None:
+        """
+        Point this entity at *context*'s :attr:`Context.log_target`.
+
+        *context* has to provide :attr:`Context.log_target`. A
+        :class:`Context` does. A fork's log target is the root of that
+        trail, so an entity opened on a fork stores the root.
+        ``entity.context.config`` is that log target's config, not the
+        fork's copy.
+
+        Assigning ``entity.context`` directly skips this method. Logging
+        still follows ``context.log_target``, but ``entity.context.config``
+        is then the object that was assigned.
+        """
+        self.context = context.log_target
 
     def interaction(self) -> "Subcontext":
         """
         log an interaction with the entity; can be used as a context manager
         or not
         """
-        return self.context.subcontext(f"{self.name}:")
+        # Same hop as describe: still the log target if context was replaced.
+        return self.context.log_target.subcontext(f"{self.name}:")
 
     def request(self, msg: Optional[str] = None) -> "SubInteraction":
         """
         log an interaction request; use as a context manager to
         return a :class:`SubInteraction` instance
         """
-        return SubInteraction(self.context, self, "<<<", message=msg)
+        # Same hop as describe: still the log target if context was replaced.
+        return SubInteraction(self.context.log_target, self, "<<<", message=msg)
 
     def result(self, msg: Optional[str] = None) -> "SubInteraction":
         """
         log the result of an interaction; use as a context manager to
         return a :class:`SubInteraction` instance
         """
-        return SubInteraction(self.context, self, ">>>", message=msg)
+        # Same hop as describe: still the log target if context was replaced.
+        return SubInteraction(self.context.log_target, self, ">>>", message=msg)
 
     def sleep(self, sleep_time: float) -> None:
         """

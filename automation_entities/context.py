@@ -72,6 +72,7 @@ class Context:
 
     .. autoattribute:: log_position
     .. autoattribute:: config
+    .. autoattribute:: log_target
 
     .. automethod:: log
     .. automethod:: subcontext
@@ -116,6 +117,18 @@ class Context:
     @log_position.setter
     def log_position(self, value: int) -> None:
         self._span_owner._log_position = value
+
+    @property
+    def log_target(self) -> "Context":
+        """
+        Context that owns the span stack this object logs on.
+
+        A context created directly is its own log target. A :meth:`fork`
+        reports the context it shares that stack with, including a fork of
+        a fork. Callers compare log targets to decide that two forks are
+        one trail.
+        """
+        return self._span_owner
 
     def log(self, message: str) -> None:
         """
@@ -178,12 +191,13 @@ class Context:
         Return a context that logs on this trail and holds its own config.
 
         The copy shares this context's span stack: :attr:`log_position`
-        and :meth:`subcontext` move the same trail. It is an instance of
-        this context's class, so a subclass keeps its own attributes.
-        :attr:`config` is a deep copy, so writing a key on the fork leaves
-        this config as it was. Nested mappings on the two configs are
-        different objects. The copy's file path starts unset, so
-        :meth:`Config.persist` cannot write this context's file.
+        and :meth:`subcontext` move the same trail. :attr:`log_target` is
+        that shared context, so two forks of one parent compare as one
+        trail. It is an instance of this context's class, so a subclass
+        keeps its own attributes. :attr:`config` is a deep copy, so writing
+        a key on the fork leaves this config as it was. Nested mappings on
+        the two configs are different objects. The copy's file path starts
+        unset, so :meth:`Config.persist` cannot write this context's file.
 
         :meth:`set_config_file` on the returned context reads and does not
         write. :meth:`Config.persist` is the call that writes, after that

@@ -16,7 +16,6 @@ class RestEntity(Entity):
     """
 
     def __init__(self, context: Context, base_url: str) -> None:
-        self.context = context
         self.base_url = base_url
         super().__init__(context, self.base_url)
 

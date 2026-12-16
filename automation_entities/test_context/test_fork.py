@@ -68,6 +68,17 @@ class TestFork(unittest.TestCase):
         mock_print.assert_any_call("outer")
         mock_print.assert_any_call("    from child")
 
+    def test_log_target_is_the_shared_span_owner(self) -> None:
+        parent = Context()
+        left = parent.fork()
+        right = parent.fork()
+        grandchild = left.fork()
+
+        self.assertIs(parent, parent.log_target)
+        self.assertIs(parent, left.log_target)
+        self.assertIs(parent, right.log_target)
+        self.assertIs(parent, grandchild.log_target)
+
     def test_fork_of_fork_shares_the_same_stack(self) -> None:
         parent = Context()
         left = parent.fork()
