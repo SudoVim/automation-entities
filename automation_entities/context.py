@@ -97,9 +97,13 @@ class ContextListener:
 
     def open_file(
         self, description: str, extension: str, mode: str
-    ) -> typing.Optional[typing.IO[str]]:
+    ) -> typing.Optional[typing.Union[typing.IO[str], typing.IO[bytes]]]:
         """
         return a file the caller will write, or ``None`` to skip the artifact
+
+        *mode* is how the caller writes. ``"w"`` is text. ``"wb"`` is
+        binary, and the caller writes ``bytes``. Return a file opened for
+        that mode, or ``None`` when this listener does not store it.
 
         The caller closes the file.
         """
@@ -117,19 +121,20 @@ class _ListenerFile:
     """Write one artifact through every listener file that accepted it.
 
     No listener storing the artifact is still a successful write: the caller
-    can log the file either way, and the bytes are discarded.
+    can log the file either way, and the write is discarded. Text mode
+    writes ``str``. Binary mode writes ``bytes``.
     """
 
-    def __init__(self, files: typing.List[typing.IO[str]]) -> None:
+    def __init__(self, files: typing.List[typing.Any]) -> None:
         self._files = files
 
-    def write(self, data: str) -> int:
+    def write(self, data: typing.Union[str, bytes]) -> int:
         if not self._files:
             return len(data)
 
         return min(handle.write(data) for handle in self._files)
 
-    def writelines(self, lines: typing.Iterable[str]) -> None:
+    def writelines(self, lines: typing.Iterable[typing.Union[str, bytes]]) -> None:
         for line in lines:
             self.write(line)
 
@@ -463,16 +468,20 @@ class Context:
 
     def log_file(
         self, description: str, extension: str, mode: str = "w"
-    ) -> typing.IO[str]:
+    ) -> typing.Union[typing.IO[str], typing.IO[bytes]]:
         """
         Open a file artifact named by *description* and *extension*.
+
+        *mode* is passed to each listener. ``"w"`` (the default) is text,
+        and the caller writes ``str``. ``"wb"`` is binary, and the caller
+        writes ``bytes``. A listener returns a file opened for that mode,
+        or ``None`` to skip.
 
         Each listener that returns a file from
         :meth:`ContextListener.open_file` receives the writes. A listener
         that returns ``None`` is skipped. The returned object can be used
         when no listener stores the file: writes are discarded.
 
-        :rtype: IO[str]
         :returns: file object to write, then close
         """
         if self._span_owner is not self:
@@ -485,7 +494,7 @@ class Context:
     def _open_log_file(
         self, description: str, extension: str, mode: str
     ) -> "_ListenerFile":
-        files: typing.List[typing.IO[str]] = []
+        files: typing.List[typing.Any] = []
         try:
             for listener in list(self._listeners):
                 try:

@@ -272,3 +272,40 @@ class TestListeners(unittest.TestCase):
             handle.close()
 
         self.assertTrue(other.files[0][3].closed)
+
+    def test_binary_log_file_writes_bytes(self) -> None:
+        class Binary(ContextListener):
+            def __init__(self) -> None:
+                self.handle = io.BytesIO()
+                self.opened: list[tuple[str, str, str]] = []
+
+            def open_file(
+                self, description: str, extension: str, mode: str
+            ) -> io.BytesIO | None:
+                self.opened.append((description, extension, mode))
+                if "b" not in mode:
+                    return None
+                return self.handle
+
+        class TextOnly(ContextListener):
+            def open_file(self, description: str, extension: str, mode: str) -> None:
+                return None
+
+        context = Context()
+        binary = Binary()
+        context.add_listener(TextOnly())
+        context.add_listener(binary)
+
+        with context.log_file("shot", "png", "wb") as handle:
+            written = handle.write(b"\x89PNG")
+            # close() on the way out closes the listener file.
+            stored = binary.handle.getvalue()
+
+        self.assertEqual(4, written)
+        self.assertEqual(b"\x89PNG", stored)
+        self.assertEqual([("shot", "png", "wb")], binary.opened)
+
+    def test_binary_log_file_without_a_listener_discards_bytes(self) -> None:
+        context = Context()
+        with context.log_file("shot", "png", "wb") as handle:
+            self.assertEqual(4, handle.write(b"\x89PNG"))
