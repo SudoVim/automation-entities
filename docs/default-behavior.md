@@ -51,7 +51,7 @@ No default changed for existing callers.
 <!-- release-notes:begin -->
 ## Default behavior
 
-Since v1.2.0:
+v1.3.0:
 
 - `Context.log_file` still defaults to text mode `"w"`. `"w"`, `"a"`, and `"x"` still return a text file, and the caller writes `str`.
 - `ContextListener.supports_binary` defaults to false. A binary mode (`"wb"`, `"ab"`, `"xb"`, or any other mode that contains `b`) is not offered to a listener that leaves the flag false. A listener that stores those bytes, including a page screenshot, sets `supports_binary` to true and returns a binary file from `open_file`.
