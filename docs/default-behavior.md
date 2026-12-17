@@ -48,13 +48,17 @@ No default changed for existing callers.
 
 `Context.fork`, `Context.log_target`, and `ContextListener` are new. An entity opened on a context that is not a fork still logs on that context. A `log(self, message)` override on a `Context` subclass still runs.
 
+## v1.3.0
+
+`Context.log_file` still defaults to text mode `"w"`. `"w"`, `"a"`, and `"x"` still return a text file, and the caller writes `str`.
+
+`ContextListener.supports_binary` defaults to false. A binary mode (`"wb"`, `"ab"`, `"xb"`, or any other mode that contains `b`) is not offered to a listener that leaves the flag false. A listener that stores those bytes, including a page screenshot, sets `supports_binary` to true and returns a binary file from `open_file`.
+
+A listener file of the wrong kind is closed and skipped. A `write` that raises `TypeError` closes that file, warns, and drops it. The other listeners still receive the write. When every listener is skipped, the write is discarded and `log_file` still returns.
+
 <!-- release-notes:begin -->
 ## Default behavior
 
-v1.3.0:
-
-- `Context.log_file` still defaults to text mode `"w"`. `"w"`, `"a"`, and `"x"` still return a text file, and the caller writes `str`.
-- `ContextListener.supports_binary` defaults to false. A binary mode (`"wb"`, `"ab"`, `"xb"`, or any other mode that contains `b`) is not offered to a listener that leaves the flag false. A listener that stores those bytes, including a page screenshot, sets `supports_binary` to true and returns a binary file from `open_file`.
-- A listener file of the wrong kind is closed and skipped. A `write` that raises `TypeError` closes that file, warns, and drops it. The other listeners still receive the write. When every listener is skipped, the write is discarded and `log_file` still returns.
+No default changed since v1.3.0.
 
 <!-- release-notes:end -->
