@@ -54,7 +54,15 @@ socket is opened with the origin header suppressed, so Chrome accepts it
 without ``--remote-allow-origins``. The watcher is stopped when the
 browser is closed or quit. Leaving auto-attach on would pause later pages
 with nothing to resume them. If the override command fails, the page is
-still resumed.
+still resumed. If the watch ends on its own, because the socket errors,
+returns an empty frame, or cannot set a read timeout, the watcher closes
+the socket and emits a ``RuntimeWarning``. Closing the socket drops that
+devtools session, and Chrome drops the auto-attach that belonged to it,
+so new pages are not left paused. A page opened after that exit does not
+get the reduced agent until the browser is launched again. An attach
+event is expected to carry a ``sessionId``. A page that arrives without
+one is attached again by its ``targetId``, and if that fails the override
+and the resume are sent to that target directly.
 
 These assertions are part of the design:
 
@@ -77,8 +85,13 @@ These assertions are part of the design:
   Chrome's own agent. Neither starts the watcher.
 - When the reduced agent cannot be determined, the error is logged,
   ``user_agent`` stays unset, and Chrome's own agent is left in place.
-- When the hint read or the devtools watch fails, the driver is discarded
-  and the error propagates. A later use can launch again.
+- When the hint read or the devtools watch fails before ``baseurl`` is
+  opened, the driver is discarded and the error propagates. A later use
+  can launch again.
+- When the watcher dies after launch, the socket is closed and a
+  ``RuntimeWarning`` names the reason. Auto-attach ends with that socket.
+  The held browser stays open, and pages it opens afterward keep Chrome's
+  own agent.
 
 Driver helpers
 ==============

@@ -90,11 +90,14 @@ class TestNewTabUserAgent(unittest.TestCase):
         )
         try:
             main = browser.driver.current_window_handle
+            main_probe = self._wait_for(recorder, "/probe?path=%2F")
             browser.get_element("//a").click()
             tab = self._wait_for(recorder, "/tab")
             probe = self._wait_for(recorder, "/probe?path=%2Ftab")
             self._assert_reduced(tab, "/tab")
             self._assert_reduced(probe, "tab probe")
+            self.assertEqual(main_probe["full"], tab["full"])
+            self.assertEqual(main_probe["full"], probe["full"])
             for item in recorder.snapshot():
                 self.assertNotIn("HeadlessChrome", item["ua"], item["path"])
 

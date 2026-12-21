@@ -6,14 +6,14 @@
 
 | File | Trigger | Role |
 |------|---------|------|
-| `.github/workflows/python.yml` | push | `uv sync --locked`, then format, pyright, tests, and docs on Python 3.10–3.14 (`ubuntu-22.04`). The test step installs Google Chrome. `test_new_tab_user_agent.py` launches it; a missing Chrome fails that test when `CI` is set. |
+| `.github/workflows/python.yml` | push | `uv sync --locked`, then format, pyright, tests, and docs on Python 3.10–3.14 (`ubuntu-22.04`). The test step uses the runner's Google Chrome when it is already installed, and otherwise `browser-actions/setup-chrome`. `test_new_tab_user_agent.py` launches that Chrome; a missing Chrome fails that test when `CI` is set. |
 | `.github/workflows/publish.yml` | `workflow_dispatch` (`patch`, `minor`, or `major`) | Bump the version, build, publish to PyPI, push the tag, open the GitHub release, dispatch docs |
 | `.github/workflows/docs.yml` | pull request, push to `master`, tag `v*`, `workflow_dispatch` | Build Sphinx and sync it to the `PackageDocs` stack in `SudoVim/infra` |
 | `.github/dependabot.yml` | weekly, Saturday 08:00 `America/Chicago` | Grouped updates for GitHub Actions and for uv |
 
 Python CI runs on push, including Dependabot branches in this repository. The docs workflow is what runs on pull requests. Release concurrency does not cancel an in-progress run. Docs concurrency is one group per pull request, `publish_ref`, or ref, and it cancels the older run.
 
-Pinned actions: `actions/checkout@v7`, `astral-sh/setup-uv@v10.4.2`, `aws-actions/configure-aws-credentials@v6.3.2`, `pypa/gh-action-pypi-publish@release/v1`.
+Pinned actions: `actions/checkout@v7`, `astral-sh/setup-uv@v10.4.2`, `browser-actions/setup-chrome@v2.2.0`, `aws-actions/configure-aws-credentials@v6.3.2`, `pypa/gh-action-pypi-publish@release/v1`.
 
 ## Release
 

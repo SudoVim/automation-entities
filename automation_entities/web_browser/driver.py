@@ -9,6 +9,7 @@ import queue
 import subprocess
 import threading
 import urllib.request
+import warnings
 from typing import Any, Dict, Literal, Mapping, Optional, Tuple
 
 import undetected_chromedriver as uc
@@ -222,6 +223,14 @@ _PAGE_TARGET_FILTER: Tuple[Dict[str, Any], ...] = (
 )
 
 
+def _watcher_exit_detail(reason: Optional[BaseException], empty_frame: bool) -> str:
+    if empty_frame:
+        return "devtools socket returned an empty frame"
+    if reason is None:
+        return "devtools watch ended"
+    return f"{type(reason).__name__}: {reason}"
+
+
 class PageUserAgentOverride:
     """
     Pause every new page until ``Emulation.setUserAgentOverride`` has run.
@@ -236,6 +245,18 @@ class PageUserAgentOverride:
     ``stop`` turns auto-attach off and closes the devtools socket. It is
     safe to call more than once. The paused page is resumed even when the
     override command fails, so a new tab cannot stay paused.
+
+    If the watch ends on its own (the socket errors, returns an empty
+    frame, or cannot set a read timeout), the socket is closed. Chrome
+    drops that devtools session, which drops auto-attach, so later pages
+    are not left paused. A ``RuntimeWarning`` reports the exit. Pages
+    opened after that do not receive the reduced agent until the browser
+    is launched again.
+
+    ``flatten`` puts a ``sessionId`` on each attach event. A page that
+    arrives without one is attached again by its ``targetId``. If that
+    also fails, the override and the resume are sent to the target
+    directly so the page is not left paused.
     """
 
     def __init__(
@@ -252,6 +273,7 @@ class PageUserAgentOverride:
         self._next_id = 1
         self._auto_attach_id: Optional[int] = None
         self._attach_error: Optional[str] = None
+        self._pending_sessions: Dict[int, str] = {}
         self._ready = threading.Event()
         self._stopped = False
         self._thread: Optional[threading.Thread] = None
@@ -312,10 +334,7 @@ class PageUserAgentOverride:
         thread = self._thread
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=2)
-        try:
-            self._ws.close()
-        except Exception:
-            pass
+        self._close_devtools_socket()
         if (
             thread is not None
             and thread is not threading.current_thread()
@@ -366,25 +385,73 @@ class PageUserAgentOverride:
                 return
 
     def _listen(self) -> None:
+        # ``stop`` sets ``_stopped`` before it joins this thread, then
+        # closes the socket itself. Any other exit closes the socket here.
+        # Chrome drops auto-attach with the devtools session, so a dead
+        # watcher cannot leave every new page paused.
+        reason: Optional[BaseException] = None
+        empty_frame = False
         try:
-            self._ws.settimeout(_DEVTOOLS_POLL_SECONDS)
-        except Exception:
-            return
-        while not self._stopped:
+            try:
+                self._ws.settimeout(_DEVTOOLS_POLL_SECONDS)
+            except Exception as exc:
+                reason = exc
+                self._fail_pending_start(reason, empty_frame=False)
+                return
+            while not self._stopped:
+                self._flush()
+                try:
+                    raw = self._ws.recv()
+                except websocket.WebSocketTimeoutException:
+                    continue
+                except Exception as exc:
+                    reason = exc
+                    self._fail_pending_start(reason, empty_frame=False)
+                    return
+                if not raw:
+                    empty_frame = True
+                    self._fail_pending_start(None, empty_frame=True)
+                    return
+                try:
+                    self._handle(raw)
+                except Exception:
+                    continue
             self._flush()
-            try:
-                raw = self._ws.recv()
-            except websocket.WebSocketTimeoutException:
-                continue
-            except Exception:
-                return
-            if not raw:
-                return
-            try:
-                self._handle(raw)
-            except Exception:
-                continue
-        self._flush()
+        finally:
+            if not self._stopped:
+                self._close_devtools_socket()
+                self._warn_unexpected_exit(reason, empty_frame)
+
+    def _fail_pending_start(
+        self, reason: Optional[BaseException], empty_frame: bool
+    ) -> None:
+        """
+        Unblock ``start`` when the watch dies before auto-attach answers.
+        """
+        if self._ready.is_set():
+            return
+        self._attach_error = _watcher_exit_detail(reason, empty_frame)
+        self._ready.set()
+
+    def _warn_unexpected_exit(
+        self, reason: Optional[BaseException], empty_frame: bool
+    ) -> None:
+        detail = _watcher_exit_detail(reason, empty_frame)
+        warnings.warn(
+            "headless user agent watcher stopped unexpectedly "
+            f"({detail}). The devtools socket was closed so Chrome drops "
+            "auto-attach and does not leave new pages paused. Pages opened "
+            "after this do not get the reduced user agent until the browser "
+            "is launched again.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+
+    def _close_devtools_socket(self) -> None:
+        try:
+            self._ws.close()
+        except Exception:
+            pass
 
     def _handle(self, raw: str) -> None:
         try:
@@ -393,13 +460,27 @@ class PageUserAgentOverride:
             return
         if not isinstance(message, dict):
             return
-        if message.get("id") == self._auto_attach_id and "method" not in message:
+        message_id = message.get("id")
+        if message_id == self._auto_attach_id and "method" not in message:
             error = message.get("error")
             if isinstance(error, dict):
                 self._attach_error = str(error.get("message", error))
             elif error:
                 self._attach_error = str(error)
             self._ready.set()
+            return
+        if message_id in self._pending_sessions and "method" not in message:
+            target_id = self._pending_sessions.pop(message_id)
+            result = message.get("result")
+            session = result.get("sessionId") if isinstance(result, dict) else None
+            if isinstance(session, str) and session and not message.get("error"):
+                self._override_and_resume(session)
+            else:
+                self._warn(
+                    "devtools did not attach page "
+                    f"{target_id}; resuming it by target id"
+                )
+                self._resume_by_target_id(target_id)
             return
         if message.get("method") != "Target.attachedToTarget":
             return
@@ -409,8 +490,39 @@ class PageUserAgentOverride:
 
     def _on_attach(self, params: Mapping[str, Any]) -> None:
         session = params.get("sessionId")
-        if not isinstance(session, str) or not session:
+        if isinstance(session, str) and session:
+            self._override_and_resume(session)
             return
+
+        target_info = params.get("targetInfo")
+        target_id = (
+            target_info.get("targetId") if isinstance(target_info, dict) else None
+        )
+        if not isinstance(target_id, str) or not target_id:
+            self._warn(
+                "devtools attached a page with no session id and no target id; "
+                "a paused page cannot be resumed"
+            )
+            return
+
+        self._warn(
+            "devtools attached a page without a session id; "
+            f"attaching to target {target_id}"
+        )
+        message_id = self._next_message_id()
+        self._pending_sessions[message_id] = target_id
+        try:
+            self._emit(
+                message_id,
+                "Target.attachToTarget",
+                {"targetId": target_id, "flatten": True},
+                None,
+            )
+        except Exception:
+            self._pending_sessions.pop(message_id, None)
+            self._resume_by_target_id(target_id)
+
+    def _override_and_resume(self, session: str) -> None:
         try:
             self._emit(
                 self._next_message_id(),
@@ -432,6 +544,47 @@ class PageUserAgentOverride:
             )
         except Exception:
             pass
+
+    def _resume_by_target_id(self, target_id: str) -> None:
+        """
+        Deliver the override and the resume without a flattened session.
+
+        ``Target.sendMessageToTarget`` addresses the page by ``targetId``.
+        The resume is sent even when the override command fails.
+        """
+        commands = (
+            (
+                "Emulation.setUserAgentOverride",
+                {
+                    "userAgent": self._user_agent,
+                    "userAgentMetadata": self._metadata,
+                },
+            ),
+            ("Runtime.runIfWaitingForDebugger", {}),
+        )
+        for method, params in commands:
+            message = json.dumps(
+                {
+                    "id": self._next_message_id(),
+                    "method": method,
+                    "params": params,
+                }
+            )
+            try:
+                self._emit(
+                    self._next_message_id(),
+                    "Target.sendMessageToTarget",
+                    {"message": message, "targetId": target_id},
+                    None,
+                )
+            except Exception as exc:
+                self._warn(
+                    "could not reach paused page "
+                    f"{target_id} ({type(exc).__name__}: {exc})"
+                )
+
+    def _warn(self, message: str) -> None:
+        warnings.warn(message, RuntimeWarning, stacklevel=2)
 
     def _next_message_id(self) -> int:
         with self._lock:

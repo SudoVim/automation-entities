@@ -317,7 +317,11 @@ with automation-traverse's `docs/ci-cd.md`.
   `Target.setAutoAttach` with `waitForDebuggerOnStart` pauses a new page
   until the same override is set, so a `target="_blank"` tab's first
   request does not send `HeadlessChrome` and still carries the full version
-  list. The devtools socket is closed on `close` and `quit`. Pass
+  list. The devtools socket is closed on `close` and `quit`. If the watcher
+  thread exits on its own, it closes that socket and warns. Chrome then
+  drops auto-attach, so new pages are not left paused, and they do not get
+  the reduced agent until the next launch. An attach event without a
+  `sessionId` is resumed by `targetId` instead of being ignored. Pass
   `user_agent`, or set `override_headless_user_agent=False`, to skip this
   and keep Chrome's own headless agent. If the lookup fails, the error is
   logged and `user_agent` stays unset, so the override stays off. Headed

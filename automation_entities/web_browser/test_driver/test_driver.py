@@ -3,6 +3,7 @@ import queue
 import subprocess
 import time
 import unittest
+import warnings
 from typing import Any, Dict, List, Optional
 from unittest.mock import MagicMock, call, patch
 
@@ -335,15 +336,25 @@ class _FakeDevtools:
         self,
         fail_override: bool = False,
         attach_error: Optional[str] = None,
+        recv_error: Optional[BaseException] = None,
+        empty_frame: bool = False,
+        settimeout_error: Optional[BaseException] = None,
+        attach_to_target_error: Optional[str] = None,
     ) -> None:
         self.fail_override = fail_override
         self.attach_error = attach_error
+        self.recv_error = recv_error
+        self.empty_frame = empty_frame
+        self.settimeout_error = settimeout_error
+        self.attach_to_target_error = attach_to_target_error
         self.sent: List[Dict[str, Any]] = []
         self.incoming: queue.Queue = queue.Queue()
         self.closed = False
         self.timeout: Optional[float] = None
 
     def settimeout(self, timeout: float) -> None:
+        if self.settimeout_error is not None:
+            raise self.settimeout_error
         self.timeout = timeout
 
     def send(self, data: str) -> None:
@@ -351,11 +362,24 @@ class _FakeDevtools:
         self.sent.append(message)
         if message["method"] == "Emulation.setUserAgentOverride" and self.fail_override:
             raise RuntimeError("override rejected")
+        if message["method"] == "Target.attachToTarget":
+            if self.attach_to_target_error:
+                body: Dict[str, Any] = {
+                    "id": message["id"],
+                    "error": {"message": self.attach_to_target_error},
+                }
+            else:
+                body = {
+                    "id": message["id"],
+                    "result": {"sessionId": "sess-from-target"},
+                }
+            self.incoming.put(json.dumps(body))
+            return
         if message["method"] == "Target.setAutoAttach" and message["params"].get(
             "autoAttach"
         ):
             if self.attach_error:
-                body: Dict[str, Any] = {
+                body = {
                     "id": message["id"],
                     "error": {"message": self.attach_error},
                 }
@@ -364,6 +388,10 @@ class _FakeDevtools:
             self.incoming.put(json.dumps(body))
 
     def recv(self) -> str:
+        if self.recv_error is not None:
+            raise self.recv_error
+        if self.empty_frame:
+            return ""
         try:
             return self.incoming.get(timeout=0.05)
         except queue.Empty as exc:
@@ -475,3 +503,99 @@ class TestPageUserAgentOverride(unittest.TestCase):
         self.assertTrue(socket.closed)
         override.stop()
         self.assertTrue(socket.closed)
+
+    def test_unexpected_listen_exit_closes_the_socket(self) -> None:
+        cases = (
+            ("recv error", {"recv_error": ConnectionError("dropped")}),
+            ("empty frame", {"empty_frame": True}),
+            ("settimeout failure", {"settimeout_error": RuntimeError("no timeout")}),
+        )
+        for label, kwargs in cases:
+            with self.subTest(label):
+                socket = _FakeDevtools(**kwargs)
+                override = driver.PageUserAgentOverride(
+                    socket, _OVERRIDE_UA, _OVERRIDE_METADATA
+                )
+                with self.assertWarnsRegex(
+                    RuntimeWarning, "headless user agent watcher stopped unexpectedly"
+                ):
+                    override._listen()
+                self.assertTrue(socket.closed)
+                self.assertFalse(override._stopped)
+
+    def test_missing_session_id_attaches_by_target_id(self) -> None:
+        socket = _FakeDevtools()
+        override = driver.PageUserAgentOverride(
+            socket, _OVERRIDE_UA, _OVERRIDE_METADATA
+        )
+        override.start()
+        try:
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always", RuntimeWarning)
+                socket.push(
+                    {
+                        "method": "Target.attachedToTarget",
+                        "params": {
+                            "waitingForDebugger": True,
+                            "targetInfo": {"targetId": "target-9", "type": "page"},
+                        },
+                    }
+                )
+                self._wait_for(socket, "Runtime.runIfWaitingForDebugger")
+        finally:
+            override.stop()
+
+        methods = [item["method"] for item in socket.sent]
+        self.assertLess(
+            methods.index("Target.attachToTarget"),
+            methods.index("Emulation.setUserAgentOverride"),
+        )
+        command = next(
+            item
+            for item in socket.sent
+            if item["method"] == "Emulation.setUserAgentOverride"
+        )
+        self.assertEqual("sess-from-target", command["sessionId"])
+        self.assertTrue(
+            any("without a session id" in str(item.message) for item in caught)
+        )
+
+    def test_missing_session_id_resumes_when_attach_fails(self) -> None:
+        socket = _FakeDevtools(attach_to_target_error="cannot attach")
+        override = driver.PageUserAgentOverride(
+            socket, _OVERRIDE_UA, _OVERRIDE_METADATA
+        )
+        override.start()
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning)
+                socket.push(
+                    {
+                        "method": "Target.attachedToTarget",
+                        "params": {
+                            "waitingForDebugger": True,
+                            "targetInfo": {"targetId": "target-4", "type": "page"},
+                        },
+                    }
+                )
+                self._wait_for(socket, "Target.sendMessageToTarget")
+        finally:
+            override.stop()
+
+        delivered = [
+            json.loads(item["params"]["message"])["method"]
+            for item in socket.sent
+            if item["method"] == "Target.sendMessageToTarget"
+        ]
+        self.assertEqual(
+            ["Emulation.setUserAgentOverride", "Runtime.runIfWaitingForDebugger"],
+            delivered,
+        )
+        self.assertEqual(
+            "target-4",
+            next(
+                item["params"]["targetId"]
+                for item in socket.sent
+                if item["method"] == "Target.sendMessageToTarget"
+            ),
+        )
