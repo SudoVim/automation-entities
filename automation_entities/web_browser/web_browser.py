@@ -21,6 +21,7 @@ from typing import (
 import requests
 from selenium.common.exceptions import (
     NoSuchElementException,
+    NoSuchWindowException,
     StaleElementReferenceException,
     TimeoutException,
 )
@@ -226,6 +227,10 @@ class WebBrowser(Entity):
         override is per tab, so it is applied again when the driver
         switches to a tab or window. A page that loads a new tab before
         that switch can still send ``HeadlessChrome`` on those requests.
+        Reading ``driver`` after the current tab has been closed still
+        returns the driver. The override runs for the window
+        ``switch_to.window`` or ``new_window`` selects next. The
+        ``driver`` property records the assumptions behind that.
     :param bool headless: whether to start the browser in headless mode
     :param Optional[Sequence[str]] page_hosts: extra hosts that count as
         this site when the browser follows a redirect of ``baseurl``
@@ -236,6 +241,7 @@ class WebBrowser(Entity):
 
     .. automethod:: debug_info
     .. autoproperty:: is_started
+    .. autoproperty:: driver
     .. automethod:: close
     .. automethod:: quit
     .. automethod:: refresh
@@ -358,6 +364,38 @@ class WebBrowser(Entity):
         place.
         ``is_started`` reports whether a driver is already held, and
         reading it does not start one.
+
+        Closing the current tab through the selenium driver's ``close``
+        leaves no current window. ``current_window_handle`` then raises
+        ``NoSuchWindowException`` until ``switch_to.window`` selects
+        another one. This property still returns the driver, so
+        ``driver.switch_to.window(handle)`` can run. The per-tab
+        override is skipped when that handle read raises
+        ``NoSuchWindowException``. The ``switch_to.window`` and
+        ``new_window`` hooks apply the override to the window they land
+        on.
+
+        Assumptions of this property and of that override:
+
+        - After a launch, the property asserts that the held driver is
+          not ``None``. An open window is not part of that assertion.
+        - ``Emulation.setUserAgentOverride`` applies to one window. A
+          handle in the remembered set already has the override. A
+          handle absent from the set receives the command on the next
+          apply, including when ``switch_to.window`` lands there after
+          the previous window was closed.
+        - The set records targets that have received the command. It
+          stays as it was when a window closes. A closed handle
+          remaining in the set covers only that handle. Window handles
+          are not reused for a later window on the same driver.
+        - ``NoSuchWindowException`` from ``current_window_handle`` means
+          there is no current window. The override catches that
+          exception on the handle read, skips CDP, and returns. The
+          read's other exceptions propagate, including a dead session.
+          With a live window, a missing agent string or missing
+          client-hint metadata raises ``AssertionError``.
+        - ``WebBrowser.close`` closes the current window and drops the
+          held driver. The selenium ``close`` leaves the driver started.
         """
         if not self.is_started:
             self._launch_driver()
@@ -456,7 +494,12 @@ class WebBrowser(Entity):
         ``Emulation.setUserAgentOverride`` is per target. A new tab or
         window keeps headless Chrome's own agent until the command runs
         there. ``new_window`` switches with ``_w3c_window`` rather than
-        ``window``, so both methods are wrapped.
+        ``window``, so both methods are wrapped. Each wrapper switches
+        first, then applies the override to the window that is current
+        afterward. That still runs when the previous window was already
+        closed. Reading ``driver`` to reach ``switch_to`` skips the
+        override when ``current_window_handle`` raises
+        ``NoSuchWindowException``.
         """
         switch_to = driver.switch_to
         original_window = switch_to.window
@@ -474,12 +517,28 @@ class WebBrowser(Entity):
         switch_to.new_window = new_window  # type: ignore[method-assign]
 
     def _apply_user_agent_override(self, driver: Optional[WebDriver] = None) -> None:
+        """
+        Apply the reduced agent to the current window, once per handle.
+
+        ``current_window_handle`` raises ``NoSuchWindowException`` when
+        the current window has been closed. There is no target to
+        override then. Callers read ``driver`` in order to select a
+        window that is still open, so that exception is caught on this
+        read and CDP is skipped. Handles already overridden stay
+        recorded. This does not clear them. Any other exception from
+        the read propagates. See the ``driver`` property for the full
+        assumptions.
+        """
         if driver is None:
             driver = self._driver
         if driver is None or not self._override_user_agent_with_cdp:
             return
 
-        handle = driver.current_window_handle
+        try:
+            handle = driver.current_window_handle
+        except NoSuchWindowException:
+            return
+
         if handle in self._user_agent_handles:
             return
 

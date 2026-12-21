@@ -68,7 +68,15 @@ make check           # pyright + format-check + test + docs
   `override_headless_user_agent=False` skips this. A `UserAgentLookupError`
   is logged, `user_agent` stays unset, and the CDP override stays off. The
   same override is applied again when `switch_to.window` / `new_window`
-  runs or the current window handle changes.
+  runs or the current window handle changes. Reading `driver` after
+  `driver.close()` must not raise `NoSuchWindowException`. The regression
+  closes a tab, switches back through `browser.driver.switch_to.window`,
+  and checks that the remaining tab still has the override.
+  `create_autospec(WebDriver)` stores `current_window_handle` as a child
+  mock, so assigning it cannot raise on read. That regression uses a proxy
+  whose property raises `NoSuchWindowException` once the current handle is
+  cleared. A dead session (`InvalidSessionIdException`, or any exception
+  other than `NoSuchWindowException`) still propagates from the handle read.
 - For wait helpers that call `try_timeout`, patch
   `automation_entities.web_browser.web_browser.try_timeout` (or the module under
   test) and use `assert_try_timeout_partial` when the call is a
@@ -315,6 +323,28 @@ with automation-traverse's `docs/ci-cd.md`.
   keep Chrome's own agent. `raw_request` reads `navigator.userAgent` after
   that override is in place for the current tab. `is_started` is true only
   after a launch that opened `baseurl`.
+- Closing the current tab with the selenium driver's `close` leaves no
+  current window. `current_window_handle` raises `NoSuchWindowException`
+  until `switch_to.window` selects another one. Reading `WebBrowser.driver`
+  still returns the driver: `_apply_user_agent_override` catches that
+  exception on the handle read and skips CDP. `driver.switch_to.window`
+  and `new_window` then apply the override to the window they land on
+  when its handle is not already recorded. The `driver` property asserts
+  only that the held driver is not `None` after launch. An open window is
+  outside that assertion. `NoSuchWindowException` is the closed-window
+  signal. Any other exception from the handle read propagates, including
+  a dead session. With a live window, missing agent text or missing
+  client-hint metadata raises `AssertionError`. The remembered handle set
+  records targets that have received the command. Closing a window leaves
+  its handle in the set. That entry covers only that handle. Window
+  handles are not reused for a later window on the same driver, so do not
+  clear the set when the current window is closed, and do not treat a
+  closed handle as proof that another window already has the override.
+  `WebBrowser.close` drops the held driver. The selenium `close` leaves
+  the driver started. Do not catch `NoSuchWindowException` around the
+  whole `driver` property or around `switch_to.window`; catching it on
+  the handle read inside the override is what keeps the switch able to
+  apply the command to the next window.
 - Selenium is always mocked in unit tests; driver creation tests patch
   `webdriver` / `undetected_chromedriver`.
 - Chromedriver patching in `patcher.py` is intentional for undetected Chrome;
