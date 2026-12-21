@@ -14,7 +14,6 @@ from typing import (
     NamedTuple,
     Optional,
     Sequence,
-    Set,
     Tuple,
 )
 
@@ -33,9 +32,11 @@ from ..entities import Entity, SubInteraction, describe
 from ..utils import SecretString, TimedOut, Timeout, TryAgain, try_timeout
 from .driver import (
     Browser,
+    PageUserAgentOverride,
     UserAgentLookupError,
     create_webdriver,
     headless_user_agent,
+    start_page_user_agent_override,
     user_agent_metadata,
 )
 
@@ -216,16 +217,17 @@ class WebBrowser(Entity):
         ``override_headless_user_agent`` is true, the first launch stores
         the reduced agent a headed Chrome of the installed major would
         send (``Chrome/<major>.0.0.0`` and this OS's frozen platform
-        token) and applies it with ``Emulation.setUserAgentOverride``,
-        including that browser's client hints so the full version list
-        stays populated. ``--user-agent`` is not used for that default;
-        it blanks those hints. If the reduced agent cannot be determined,
-        the error is logged, ``user_agent`` stays unset, and Chrome's own
+        token). ``--user-agent`` is not used for that default; it blanks
+        the full-version client hints. After launch the browser's own
+        hints are read from a throwaway ``chrome://version/`` tab and
+        applied with the reduced agent. A new page is paused until that
+        override is set, so the first request of a tab the page opens
+        does not send ``HeadlessChrome`` and still carries the full
+        version list. If the reduced agent cannot be determined, the
+        error is logged, ``user_agent`` stays unset, and Chrome's own
         agent is left in place. Pass a string to send it unchanged as
-        ``--user-agent``. A headed browser keeps Chrome's own agent. The
-        override is per tab, so it is applied again when the driver
-        switches to a tab or window. A page that loads a new tab before
-        that switch can still send ``HeadlessChrome`` on those requests.
+        ``--user-agent``. A headed browser keeps Chrome's own agent.
+        See :ref:`web-browser-user-agent` for the design.
     :param bool headless: whether to start the browser in headless mode
     :param Optional[Sequence[str]] page_hosts: extra hosts that count as
         this site when the browser follows a redirect of ``baseurl``
@@ -282,7 +284,7 @@ class WebBrowser(Entity):
     _driver: Optional[WebDriver]
     _override_user_agent_with_cdp: bool
     _user_agent_metadata: Optional[Dict[str, Any]]
-    _user_agent_handles: Set[str]
+    _page_user_agent_override: Optional[PageUserAgentOverride]
     _recorder_requested: bool
     _recorder_mutations: bool
 
@@ -314,7 +316,7 @@ class WebBrowser(Entity):
         self._driver = None
         self._override_user_agent_with_cdp = False
         self._user_agent_metadata = None
-        self._user_agent_handles = set()
+        self._page_user_agent_override = None
         self._recorder_requested = False
         self._recorder_mutations = False
 
@@ -352,17 +354,14 @@ class WebBrowser(Entity):
         headless browser with no ``user_agent`` receives the reduced
         headed agent after that browser starts when
         ``override_headless_user_agent`` is true; see the ``user_agent``
-        parameter. A later access applies that override again when the
-        current tab or window does not have it yet. If that lookup
-        fails, the error is logged and Chrome's own agent is left in
-        place.
+        parameter. Pages opened later are paused until they have that
+        same override. If that lookup fails, the error is logged and
+        Chrome's own agent is left in place.
         ``is_started`` reports whether a driver is already held, and
         reading it does not start one.
         """
         if not self.is_started:
             self._launch_driver()
-        elif self._override_user_agent_with_cdp:
-            self._apply_user_agent_override()
 
         driver = self._driver
         assert driver is not None
@@ -394,11 +393,19 @@ class WebBrowser(Entity):
                 driver.set_window_size(1600, 900)
 
                 if self._override_user_agent_with_cdp:
-                    self._user_agent_handles = set()
-                    self._user_agent_metadata = self._collect_user_agent_metadata(
-                        driver
+                    user_agent = self.user_agent
+                    metadata = self._collect_user_agent_metadata(driver)
+                    self._user_agent_metadata = metadata
+                    if user_agent is None:
+                        raise AssertionError(
+                            "headless user agent override is missing metadata"
+                        )
+                    # Hints are read before this. The watcher pauses pages
+                    # created from here on, and the current page is updated
+                    # before baseurl is opened.
+                    self._page_user_agent_override = start_page_user_agent_override(
+                        driver, user_agent, metadata
                     )
-                    self._install_user_agent_hooks(driver)
                     self._apply_user_agent_override(driver)
             except Exception:
                 self._release_failed_driver(driver)
@@ -411,7 +418,7 @@ class WebBrowser(Entity):
 
     def _create_driver(self) -> WebDriver:
         # --user-agent blanks full-version client hints. The reduced agent
-        # is applied with CDP after launch instead.
+        # is applied with CDP after the native hints have been read.
         return create_webdriver(
             self.browser,
             headless=self.headless,
@@ -449,40 +456,13 @@ class WebBrowser(Entity):
 
         return user_agent_metadata(raw)
 
-    def _install_user_agent_hooks(self, driver: WebDriver) -> None:
+    def _apply_user_agent_override(self, driver: WebDriver) -> None:
         """
-        Re-apply the override when focus moves to another tab or window.
+        Set the reduced agent on the current page.
 
-        ``Emulation.setUserAgentOverride`` is per target. A new tab or
-        window keeps headless Chrome's own agent until the command runs
-        there. ``new_window`` switches with ``_w3c_window`` rather than
-        ``window``, so both methods are wrapped.
+        New pages are covered by the devtools watcher. This call is the
+        page that is already open, before ``baseurl`` is requested.
         """
-        switch_to = driver.switch_to
-        original_window = switch_to.window
-        original_new_window = switch_to.new_window
-
-        def window(window_name: str) -> None:
-            original_window(window_name)
-            self._apply_user_agent_override()
-
-        def new_window(type_hint: Optional[str] = None) -> None:
-            original_new_window(type_hint)
-            self._apply_user_agent_override()
-
-        switch_to.window = window  # type: ignore[method-assign]
-        switch_to.new_window = new_window  # type: ignore[method-assign]
-
-    def _apply_user_agent_override(self, driver: Optional[WebDriver] = None) -> None:
-        if driver is None:
-            driver = self._driver
-        if driver is None or not self._override_user_agent_with_cdp:
-            return
-
-        handle = driver.current_window_handle
-        if handle in self._user_agent_handles:
-            return
-
         metadata = self._user_agent_metadata
         user_agent = self.user_agent
         if metadata is None or user_agent is None:
@@ -492,7 +472,18 @@ class WebBrowser(Entity):
             "Emulation.setUserAgentOverride",
             {"userAgent": user_agent, "userAgentMetadata": metadata},
         )
-        self._user_agent_handles.add(handle)
+
+    def _stop_page_user_agent_override(self) -> None:
+        """
+        Stop pausing new pages.
+
+        Called before the driver is dropped. Leaving auto-attach on would
+        pause every later page with nobody to resume it.
+        """
+        override = self._page_user_agent_override
+        self._page_user_agent_override = None
+        if override is not None:
+            override.stop()
 
     def _release_failed_driver(self, driver: WebDriver) -> None:
         """
@@ -503,6 +494,7 @@ class WebBrowser(Entity):
         access fail with missing override metadata. ``is_started`` stays
         false so the next access can launch again.
         """
+        self._stop_page_user_agent_override()
         pid = driver.service.process.pid
         driver.quit()
 
@@ -524,6 +516,7 @@ class WebBrowser(Entity):
         driver = self._driver
         assert driver is not None
 
+        self._stop_page_user_agent_override()
         pid = driver.service.process.pid
         driver.quit()
         self._driver = None
@@ -547,6 +540,7 @@ class WebBrowser(Entity):
 
         with self.interaction():
             self.request("close")
+            self._stop_page_user_agent_override()
             self.driver.close()
             self._driver = None
 
@@ -1185,8 +1179,8 @@ class WebBrowser(Entity):
         without having to click buttons or scrape rendered HTML.
 
         ``User-Agent`` is ``navigator.userAgent`` on the current tab. That
-        is the reduced headless agent when the CDP override is active,
-        including after a switch to a tab or window that just received it.
+        is the reduced headless agent when the override is active. A new
+        tab already has it before its first request.
         """
         with self.interaction():
             self.request(f"request {method} {path}")

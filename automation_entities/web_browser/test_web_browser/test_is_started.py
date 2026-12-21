@@ -28,12 +28,14 @@ class TestIsStarted(WebBrowserTestCase):
         self.driver.get.assert_not_called()
         self.assert_subcontexts([])
 
+    @patch("automation_entities.web_browser.web_browser.start_page_user_agent_override")
     @patch("automation_entities.web_browser.web_browser.headless_user_agent")
     @patch("automation_entities.web_browser.web_browser.create_webdriver")
     def test_true_after_driver_launches(
         self,
         mock_create_webdriver: MagicMock,
         mock_headless_user_agent: MagicMock,
+        mock_start_page_user_agent_override: MagicMock,
     ) -> None:
         self.web_browser._driver = None
         mock_create_webdriver.return_value = self.driver
@@ -53,6 +55,7 @@ class TestIsStarted(WebBrowserTestCase):
 
         self.assertTrue(self.web_browser.is_started)
         mock_create_webdriver.assert_called_once()
+        mock_start_page_user_agent_override.assert_called_once()
 
     @patch("automation_entities.web_browser.web_browser.create_webdriver")
     def test_false_after_close_without_stopping_or_relaunching(

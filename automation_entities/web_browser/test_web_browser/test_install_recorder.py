@@ -256,12 +256,14 @@ class TestRecorderAfterNavigation(WebBrowserTestCase):
             ]
         )
 
+    @patch("automation_entities.web_browser.web_browser.start_page_user_agent_override")
     @patch("automation_entities.web_browser.web_browser.headless_user_agent")
     @patch("automation_entities.web_browser.web_browser.create_webdriver")
     def test_relaunch_installs_after_baseurl(
         self,
         mock_create_webdriver: MagicMock,
         mock_headless_user_agent: MagicMock,
+        mock_start_page_user_agent_override: MagicMock,
     ) -> None:
         self.web_browser._driver = None
         self.web_browser._recorder_requested = True
@@ -277,6 +279,7 @@ class TestRecorderAfterNavigation(WebBrowserTestCase):
 
         self.web_browser.driver
 
+        mock_start_page_user_agent_override.assert_called_once()
         names = [item[0] for item in self.driver.mock_calls]
         baseurl_at = len(names) - 1 - names[::-1].index("get")
         script_at = names.index("execute_script")

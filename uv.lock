@@ -47,6 +47,7 @@ dependencies = [
     { name = "selenium" },
     { name = "setuptools" },
     { name = "undetected-chromedriver" },
+    { name = "websocket-client" },
 ]
 
 [package.dev-dependencies]
@@ -73,6 +74,7 @@ requires-dist = [
     { name = "selenium", specifier = ">=4.51.0" },
     { name = "setuptools", specifier = ">=84.0.0" },
     { name = "undetected-chromedriver", specifier = ">=3.5.5" },
+    { name = "websocket-client", specifier = ">=1.8.0,<2.0" },
 ]
 
 [package.metadata.requires-dev]

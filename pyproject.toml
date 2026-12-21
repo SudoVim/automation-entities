@@ -24,6 +24,9 @@ license-files = ["LICENSE"]
 dependencies = [
     "requests>=2.34.2",
     "selenium>=4.51.0",
+    # PageUserAgentOverride talks to the browser devtools socket directly.
+    # Selenium depends on this too; declaring it keeps that import explicit.
+    "websocket-client>=1.8.0,<2.0",
     "undetected-chromedriver>=3.5.5",
     # undetected-chromedriver imports distutils, which Python 3.12+ only
     # provides when setuptools is installed. Importing WebBrowser loads that
