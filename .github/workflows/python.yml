@@ -27,6 +27,25 @@ jobs:
     - name: Check typing
       run: make pyright
 
+    - name: Detect Chrome
+      id: chrome
+      run: |
+        if command -v google-chrome >/dev/null 2>&1; then
+          echo "present=true" >> "$GITHUB_OUTPUT"
+          google-chrome --version
+        elif command -v google-chrome-stable >/dev/null 2>&1; then
+          echo "present=true" >> "$GITHUB_OUTPUT"
+          google-chrome-stable --version
+        else
+          echo "present=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Install Chrome
+      if: steps.chrome.outputs.present != 'true'
+      uses: browser-actions/setup-chrome@v2.2.0
+      with:
+        chrome-version: stable
+
     - name: Run tests
       run: make test
 

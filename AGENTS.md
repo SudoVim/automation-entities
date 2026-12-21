@@ -61,22 +61,30 @@ make check           # pyright + format-check + test + docs
   before `create_webdriver` when `override_headless_user_agent` is true (the
   default). It does not pass that string as `user_agent`. After launch it
   reads client hints from a throwaway `chrome://version/` tab
-  (`execute_async_script`) and applies the string with
-  `Emulation.setUserAgentOverride`. Patch `headless_user_agent` so tests do
-  not run `chrome --version`, and give the driver mock a hints dict. An
-  explicit `user_agent`, `headless=False`, or
+  (`execute_async_script`), applies them with
+  `Emulation.setUserAgentOverride` on the current page, and calls
+  `start_page_user_agent_override` so a new page is paused until that
+  override is set. Patch `headless_user_agent` and
+  `start_page_user_agent_override` so unit tests do not run
+  `chrome --version` or open a devtools socket, and give the driver mock a
+  hints dict. An explicit `user_agent`, `headless=False`, or
   `override_headless_user_agent=False` skips this. A `UserAgentLookupError`
-  is logged, `user_agent` stays unset, and the CDP override stays off. The
-  same override is applied again when `switch_to.window` / `new_window`
-  runs or the current window handle changes. Reading `driver` after
-  `driver.close()` must not raise `NoSuchWindowException`. The regression
-  closes a tab, switches back through `browser.driver.switch_to.window`,
-  and checks that the remaining tab still has the override.
+  is logged, `user_agent` stays unset, and the override stays off. Switching
+  tabs does not apply the override again; the watcher covers a new page
+  before its first request. Reading `driver` after `driver.close()` must
+  not raise `NoSuchWindowException`. The unit regression closes a tab,
+  switches back through `browser.driver.switch_to.window`, and checks that
+  reading `driver` does not apply the override again.
   `create_autospec(WebDriver)` stores `current_window_handle` as a child
   mock, so assigning it cannot raise on read. That regression uses a proxy
   whose property raises `NoSuchWindowException` once the current handle is
-  cleared. A dead session (`InvalidSessionIdException`, or any exception
-  other than `NoSuchWindowException`) still propagates from the handle read.
+  cleared.
+- `test_new_tab_user_agent.py` is the exception to the mock rule. It launches
+  Chrome and serves `127.0.0.1`. It skips when Chrome is not installed,
+  except on CI, where a missing Chrome fails the test. Other tests stay
+  mocked. One case closes the new tab and switches back through
+  `browser.driver`, then checks the remaining page still has the reduced
+  agent.
 - For wait helpers that call `try_timeout`, patch
   `automation_entities.web_browser.web_browser.try_timeout` (or the module under
   test) and use `assert_try_timeout_partial` when the call is a
@@ -313,40 +321,39 @@ with automation-traverse's `docs/ci-cd.md`.
   from `chrome --version` and stores it on `user_agent`. It does not pass
   `--user-agent` (that blanks `Sec-CH-UA-Full-Version-List`). After launch
   it reads `navigator.userAgentData` from a throwaway `chrome://version/`
-  tab and applies the string with `Emulation.setUserAgentOverride` plus
-  that metadata. The command is per target, so a new tab or window gets it
-  again on `switch_to.window` / `new_window` and on the next `driver`
-  access if the current handle does not have it yet. Pass `user_agent`, or
-  set `override_headless_user_agent=False`, to skip this and keep Chrome's
-  own headless agent. If the lookup fails, the error is logged and
-  `user_agent` stays unset, so the CDP override stays off. Headed browsers
-  keep Chrome's own agent. `raw_request` reads `navigator.userAgent` after
-  that override is in place for the current tab. `is_started` is true only
-  after a launch that opened `baseurl`.
-- Closing the current tab with the selenium driver's `close` leaves no
-  current window. `current_window_handle` raises `NoSuchWindowException`
-  until `switch_to.window` selects another one. Reading `WebBrowser.driver`
-  still returns the driver: `_apply_user_agent_override` catches that
-  exception on the handle read and skips CDP. `driver.switch_to.window`
-  and `new_window` then apply the override to the window they land on
-  when its handle is not already recorded. The `driver` property asserts
-  only that the held driver is not `None` after launch. An open window is
-  outside that assertion. `NoSuchWindowException` is the closed-window
-  signal. Any other exception from the handle read propagates, including
-  a dead session. With a live window, missing agent text or missing
-  client-hint metadata raises `AssertionError`. The remembered handle set
-  records targets that have received the command. Closing a window leaves
-  its handle in the set. That entry covers only that handle. Window
-  handles are not reused for a later window on the same driver, so do not
-  clear the set when the current window is closed, and do not treat a
-  closed handle as proof that another window already has the override.
-  `WebBrowser.close` drops the held driver. The selenium `close` leaves
-  the driver started. Do not catch `NoSuchWindowException` around the
-  whole `driver` property or around `switch_to.window`; catching it on
-  the handle read inside the override is what keeps the switch able to
-  apply the command to the next window.
-- Selenium is always mocked in unit tests; driver creation tests patch
-  `webdriver` / `undetected_chromedriver`.
+  tab, before any override, and applies the string with
+  `Emulation.setUserAgentOverride` plus that metadata on the current page.
+  `Target.setAutoAttach` with `waitForDebuggerOnStart` pauses a new page
+  until the same override is set, so a `target="_blank"` tab's first
+  request does not send `HeadlessChrome` and still carries the full version
+  list. The devtools socket is closed on `close` and `quit`. If the watcher
+  thread exits on its own, it closes that socket and warns. Chrome then
+  drops auto-attach, so new pages are not left paused, and they do not get
+  the reduced agent until the next launch. An attach event without a
+  `sessionId` is resumed by `targetId` instead of being ignored. Pass
+  `user_agent`, or set `override_headless_user_agent=False`, to skip this
+  and keep Chrome's own headless agent. If the lookup fails, the error is
+  logged and `user_agent` stays unset, so the override stays off. Headed
+  browsers keep Chrome's own agent. `raw_request` reads
+  `navigator.userAgent` on the current tab, which already has the override
+  when this path is on. `is_started` is true only after a launch that
+  opened `baseurl`. The design and its assumptions are in the web browser
+  docs under "User agent and client hints".
+- Reading `WebBrowser.driver` returns the held driver. It does not read
+  `current_window_handle` and it does not apply the user agent override.
+  After the selenium driver's `close`, `current_window_handle` raises
+  `NoSuchWindowException` until `switch_to.window` selects a remaining
+  window. The property still returns the driver, so that switch can run.
+  The remaining page keeps the override it received when that page was
+  created. After a launch, the property asserts that the held driver is
+  not `None`. An open window is outside that assertion. Do not apply the
+  override from `driver` access or from `switch_to.window`. A closed
+  current window makes `current_window_handle` raise, and the watcher
+  already sets the override on a new page. `WebBrowser.close` drops the
+  held driver. The selenium `close` leaves the driver started.
+- Selenium is mocked in unit tests; driver creation tests patch
+  `webdriver` / `undetected_chromedriver`. `test_new_tab_user_agent.py`
+  launches Chrome against `127.0.0.1` and is the exception.
 - Chromedriver patching in `patcher.py` is intentional for undetected Chrome;
   tests should mock FS / subprocess / parent `uc.Patcher` rather than patching
   a real binary.
