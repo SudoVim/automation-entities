@@ -6,7 +6,7 @@
 
 | File | Trigger | Role |
 |------|---------|------|
-| `.github/workflows/python.yml` | push | `uv sync --locked`, then format, pyright, tests, and docs on Python 3.10–3.14 (`ubuntu-22.04`) |
+| `.github/workflows/python.yml` | push | `uv sync --locked`, then format, pyright, tests, and docs on Python 3.10–3.14 (`ubuntu-22.04`). The test step installs Google Chrome. `test_new_tab_user_agent.py` launches it; a missing Chrome fails that test when `CI` is set. |
 | `.github/workflows/publish.yml` | `workflow_dispatch` (`patch`, `minor`, or `major`) | Bump the version, build, publish to PyPI, push the tag, open the GitHub release, dispatch docs |
 | `.github/workflows/docs.yml` | pull request, push to `master`, tag `v*`, `workflow_dispatch` | Build Sphinx and sync it to the `PackageDocs` stack in `SudoVim/infra` |
 | `.github/dependabot.yml` | weekly, Saturday 08:00 `America/Chicago` | Grouped updates for GitHub Actions and for uv |

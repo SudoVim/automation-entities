@@ -1,6 +1,12 @@
+import json
+import queue
 import subprocess
+import time
 import unittest
+from typing import Any, Dict, List, Optional
 from unittest.mock import MagicMock, call, patch
+
+import websocket
 
 from .. import driver
 
@@ -310,3 +316,162 @@ class TestPatchUndetected(unittest.TestCase):
         self.assertEqual(("/patched/chromedriver", 159), driver.patch_undetected())
         Patcher.assert_called_once_with()
         patcher.find_patch_chromedriver.assert_called_once_with()
+
+
+_OVERRIDE_UA = "Mozilla/5.0 Chrome/157.0.0.0"
+_OVERRIDE_METADATA = {
+    "brands": [{"brand": "Chromium", "version": "157"}],
+    "fullVersionList": [{"brand": "Chromium", "version": "157.0.8103.50"}],
+    "platform": "Linux",
+    "platformVersion": "",
+    "architecture": "x86",
+    "model": "",
+    "mobile": False,
+}
+
+
+class _FakeDevtools:
+    def __init__(
+        self,
+        fail_override: bool = False,
+        attach_error: Optional[str] = None,
+    ) -> None:
+        self.fail_override = fail_override
+        self.attach_error = attach_error
+        self.sent: List[Dict[str, Any]] = []
+        self.incoming: queue.Queue = queue.Queue()
+        self.closed = False
+        self.timeout: Optional[float] = None
+
+    def settimeout(self, timeout: float) -> None:
+        self.timeout = timeout
+
+    def send(self, data: str) -> None:
+        message = json.loads(data)
+        self.sent.append(message)
+        if message["method"] == "Emulation.setUserAgentOverride" and self.fail_override:
+            raise RuntimeError("override rejected")
+        if message["method"] == "Target.setAutoAttach" and message["params"].get(
+            "autoAttach"
+        ):
+            if self.attach_error:
+                body: Dict[str, Any] = {
+                    "id": message["id"],
+                    "error": {"message": self.attach_error},
+                }
+            else:
+                body = {"id": message["id"], "result": {}}
+            self.incoming.put(json.dumps(body))
+
+    def recv(self) -> str:
+        try:
+            return self.incoming.get(timeout=0.05)
+        except queue.Empty as exc:
+            raise websocket.WebSocketTimeoutException("timed out") from exc
+
+    def close(self) -> None:
+        self.closed = True
+
+    def push(self, message: Dict[str, Any]) -> None:
+        self.incoming.put(json.dumps(message))
+
+
+class TestPageUserAgentOverride(unittest.TestCase):
+    def _wait_for(self, socket: _FakeDevtools, method: str) -> None:
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            if any(item["method"] == method for item in socket.sent):
+                return
+            time.sleep(0.01)
+        self.fail(f"no {method} in {[item['method'] for item in socket.sent]}")
+
+    def test_new_page_is_paused_until_the_override_is_set(self) -> None:
+        socket = _FakeDevtools()
+        override = driver.PageUserAgentOverride(
+            socket, _OVERRIDE_UA, _OVERRIDE_METADATA
+        )
+        override.start()
+        try:
+            socket.push(
+                {
+                    "method": "Target.attachedToTarget",
+                    "params": {
+                        "sessionId": "sess-1",
+                        "waitingForDebugger": True,
+                        "targetInfo": {"type": "page", "url": ""},
+                    },
+                }
+            )
+            self._wait_for(socket, "Runtime.runIfWaitingForDebugger")
+        finally:
+            override.stop()
+
+        attach = socket.sent[0]
+        self.assertEqual("Target.setAutoAttach", attach["method"])
+        self.assertTrue(attach["params"]["waitForDebuggerOnStart"])
+        self.assertTrue(attach["params"]["flatten"])
+        self.assertIn(
+            {"type": "page", "exclude": False},
+            attach["params"]["filter"],
+        )
+
+        methods = [item["method"] for item in socket.sent]
+        override_at = methods.index("Emulation.setUserAgentOverride")
+        resume_at = methods.index("Runtime.runIfWaitingForDebugger")
+        self.assertLess(override_at, resume_at)
+        command = socket.sent[override_at]
+        self.assertEqual("sess-1", command["sessionId"])
+        self.assertEqual(_OVERRIDE_UA, command["params"]["userAgent"])
+        self.assertEqual(_OVERRIDE_METADATA, command["params"]["userAgentMetadata"])
+        self.assertEqual("sess-1", socket.sent[resume_at]["sessionId"])
+
+        disabled = [
+            item
+            for item in socket.sent
+            if item["method"] == "Target.setAutoAttach"
+            and not item["params"].get("autoAttach")
+        ]
+        self.assertEqual(1, len(disabled))
+        self.assertTrue(socket.closed)
+
+    def test_page_is_resumed_when_the_override_command_fails(self) -> None:
+        socket = _FakeDevtools(fail_override=True)
+        override = driver.PageUserAgentOverride(
+            socket, _OVERRIDE_UA, _OVERRIDE_METADATA
+        )
+        override.start()
+        try:
+            socket.push(
+                {
+                    "method": "Target.attachedToTarget",
+                    "params": {"sessionId": "sess-2", "waitingForDebugger": True},
+                }
+            )
+            self._wait_for(socket, "Runtime.runIfWaitingForDebugger")
+        finally:
+            override.stop()
+
+        methods = [item["method"] for item in socket.sent]
+        self.assertLess(
+            methods.index("Emulation.setUserAgentOverride"),
+            methods.index("Runtime.runIfWaitingForDebugger"),
+        )
+        resume = next(
+            item
+            for item in socket.sent
+            if item["method"] == "Runtime.runIfWaitingForDebugger"
+        )
+        self.assertEqual("sess-2", resume["sessionId"])
+
+    def test_devtools_rejection_stops_the_watcher(self) -> None:
+        socket = _FakeDevtools(attach_error="Filter is not supported")
+        override = driver.PageUserAgentOverride(
+            socket, _OVERRIDE_UA, _OVERRIDE_METADATA
+        )
+
+        with self.assertRaisesRegex(AssertionError, "Filter is not supported"):
+            override.start()
+
+        self.assertTrue(socket.closed)
+        override.stop()
+        self.assertTrue(socket.closed)

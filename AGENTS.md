@@ -61,14 +61,21 @@ make check           # pyright + format-check + test + docs
   before `create_webdriver` when `override_headless_user_agent` is true (the
   default). It does not pass that string as `user_agent`. After launch it
   reads client hints from a throwaway `chrome://version/` tab
-  (`execute_async_script`) and applies the string with
-  `Emulation.setUserAgentOverride`. Patch `headless_user_agent` so tests do
-  not run `chrome --version`, and give the driver mock a hints dict. An
-  explicit `user_agent`, `headless=False`, or
+  (`execute_async_script`), applies them with
+  `Emulation.setUserAgentOverride` on the current page, and calls
+  `start_page_user_agent_override` so a new page is paused until that
+  override is set. Patch `headless_user_agent` and
+  `start_page_user_agent_override` so unit tests do not run
+  `chrome --version` or open a devtools socket, and give the driver mock a
+  hints dict. An explicit `user_agent`, `headless=False`, or
   `override_headless_user_agent=False` skips this. A `UserAgentLookupError`
-  is logged, `user_agent` stays unset, and the CDP override stays off. The
-  same override is applied again when `switch_to.window` / `new_window`
-  runs or the current window handle changes.
+  is logged, `user_agent` stays unset, and the override stays off. Switching
+  tabs does not apply the override again; the watcher covers a new page
+  before its first request.
+- `test_new_tab_user_agent.py` is the exception to the mock rule. It launches
+  Chrome and serves `127.0.0.1`. It skips when Chrome is not installed,
+  except on CI, where a missing Chrome fails the test. Other tests stay
+  mocked.
 - For wait helpers that call `try_timeout`, patch
   `automation_entities.web_browser.web_browser.try_timeout` (or the module under
   test) and use `assert_try_timeout_partial` when the call is a
@@ -305,18 +312,23 @@ with automation-traverse's `docs/ci-cd.md`.
   from `chrome --version` and stores it on `user_agent`. It does not pass
   `--user-agent` (that blanks `Sec-CH-UA-Full-Version-List`). After launch
   it reads `navigator.userAgentData` from a throwaway `chrome://version/`
-  tab and applies the string with `Emulation.setUserAgentOverride` plus
-  that metadata. The command is per target, so a new tab or window gets it
-  again on `switch_to.window` / `new_window` and on the next `driver`
-  access if the current handle does not have it yet. Pass `user_agent`, or
-  set `override_headless_user_agent=False`, to skip this and keep Chrome's
-  own headless agent. If the lookup fails, the error is logged and
-  `user_agent` stays unset, so the CDP override stays off. Headed browsers
-  keep Chrome's own agent. `raw_request` reads `navigator.userAgent` after
-  that override is in place for the current tab. `is_started` is true only
-  after a launch that opened `baseurl`.
-- Selenium is always mocked in unit tests; driver creation tests patch
-  `webdriver` / `undetected_chromedriver`.
+  tab, before any override, and applies the string with
+  `Emulation.setUserAgentOverride` plus that metadata on the current page.
+  `Target.setAutoAttach` with `waitForDebuggerOnStart` pauses a new page
+  until the same override is set, so a `target="_blank"` tab's first
+  request does not send `HeadlessChrome` and still carries the full version
+  list. The devtools socket is closed on `close` and `quit`. Pass
+  `user_agent`, or set `override_headless_user_agent=False`, to skip this
+  and keep Chrome's own headless agent. If the lookup fails, the error is
+  logged and `user_agent` stays unset, so the override stays off. Headed
+  browsers keep Chrome's own agent. `raw_request` reads
+  `navigator.userAgent` on the current tab, which already has the override
+  when this path is on. `is_started` is true only after a launch that
+  opened `baseurl`. The design and its assumptions are in the web browser
+  docs under "User agent and client hints".
+- Selenium is mocked in unit tests; driver creation tests patch
+  `webdriver` / `undetected_chromedriver`. `test_new_tab_user_agent.py`
+  launches Chrome against `127.0.0.1` and is the exception.
 - Chromedriver patching in `patcher.py` is intentional for undetected Chrome;
   tests should mock FS / subprocess / parent `uc.Patcher` rather than patching
   a real binary.
