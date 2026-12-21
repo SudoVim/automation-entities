@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List
 
 import undetected_chromedriver as uc
+from selenium.common.exceptions import NoSuchWindowException
 
 from automation_entities.context import Context
 from automation_entities.web_browser import WebBrowser
@@ -105,6 +106,44 @@ class TestNewTabUserAgent(unittest.TestCase):
                 handle for handle in browser.driver.window_handles if handle != main
             )
             browser.driver.switch_to.window(new_tab)
+            js_ua = browser.driver.execute_script("return navigator.userAgent;")
+            hints = browser.driver.execute_async_script(_HINTS_SCRIPT)
+            self.assertEqual(browser.user_agent, js_ua)
+            self.assertNotIn("HeadlessChrome", js_ua)
+            self.assertIsInstance(hints, dict)
+            assert isinstance(hints, dict)
+            versions = [entry["version"] for entry in hints["fullVersionList"]]
+            self.assertTrue(versions)
+            self.assertTrue(all("." in version for version in versions))
+        finally:
+            try:
+                browser.quit()
+            finally:
+                server.shutdown()
+                server.server_close()
+
+    def test_close_tab_and_switch_back_keeps_user_agent(self) -> None:
+        recorder = _Recorder()
+        server = _serve(recorder)
+        browser = WebBrowser(
+            Context(),
+            f"http://127.0.0.1:{server.server_port}/",
+        )
+        try:
+            main = browser.driver.current_window_handle
+            self._wait_for(recorder, "/probe?path=%2F")
+            browser.get_element("//a").click()
+            self._wait_for(recorder, "/tab")
+            tab = next(
+                handle for handle in browser.driver.window_handles if handle != main
+            )
+            browser.driver.switch_to.window(tab)
+            browser.driver.close()
+            with self.assertRaises(NoSuchWindowException):
+                browser.driver.current_window_handle
+
+            browser.driver.switch_to.window(main)
+            self.assertEqual(main, browser.driver.current_window_handle)
             js_ua = browser.driver.execute_script("return navigator.userAgent;")
             hints = browser.driver.execute_async_script(_HINTS_SCRIPT)
             self.assertEqual(browser.user_agent, js_ua)

@@ -92,6 +92,15 @@ These assertions are part of the design:
   ``RuntimeWarning`` names the reason. Auto-attach ends with that socket.
   The held browser stays open, and pages it opens afterward keep Chrome's
   own agent.
+- Reading :attr:`WebBrowser.driver` does not inspect the current window
+  and does not apply the user agent override. After the current tab is
+  closed, ``current_window_handle`` raises ``NoSuchWindowException``
+  until ``switch_to.window`` selects another window. The property still
+  returns the driver, so that switch can run. The remaining page keeps
+  the override it received when that page was created. After a launch,
+  the property asserts that the held driver is not ``None``. An open
+  window is not part of that assertion. ``WebBrowser.close`` drops the
+  held driver. The selenium ``close`` leaves the driver started.
 
 Driver helpers
 ==============

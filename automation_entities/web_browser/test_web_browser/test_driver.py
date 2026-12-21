@@ -1,4 +1,7 @@
+from typing import Any, Optional
 from unittest.mock import MagicMock, call, patch
+
+from selenium.common.exceptions import NoSuchWindowException
 
 from automation_entities.web_browser.driver import (
     UserAgentLookupError,
@@ -39,6 +42,31 @@ _METADATA = user_agent_metadata(_HINTS)
 def _prepare_client_hints(driver: MagicMock, handle: str = "main") -> None:
     driver.current_window_handle = handle
     driver.execute_async_script.return_value = _HINTS
+
+
+class _CloseableWindowDriver:
+    """
+    Autospec stand-in whose current window can be closed.
+
+    ``create_autospec(WebDriver)`` stores ``current_window_handle`` as a
+    child mock. Assigning that attribute returns the assigned value on
+    read, so it cannot raise ``NoSuchWindowException``. This proxy
+    delegates every other attribute to that mock. The property raises
+    ``NoSuchWindowException`` when ``handle`` is ``None``.
+    """
+
+    def __init__(self, inner: MagicMock, handle: str) -> None:
+        self._inner = inner
+        self.handle: Optional[str] = handle
+
+    @property
+    def current_window_handle(self) -> str:
+        if self.handle is None:
+            raise NoSuchWindowException("no such window: target window already closed")
+        return self.handle
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
 
 
 class TestDriver(WebBrowserTestCase):
@@ -444,6 +472,96 @@ class TestDriver(WebBrowserTestCase):
         self.driver.current_window_handle = "tab-3"
         self.web_browser.driver
 
+        self.assertEqual(1, self.driver.execute_cdp_cmd.call_count)
+        mock_start_page_user_agent_override.assert_called_once()
+
+    @patch("automation_entities.web_browser.web_browser.start_page_user_agent_override")
+    @patch("automation_entities.web_browser.web_browser.headless_user_agent")
+    @patch("automation_entities.web_browser.web_browser.create_webdriver")
+    def test_closed_tab_switch_back_keeps_driver_readable(
+        self,
+        mock_create_webdriver: MagicMock,
+        mock_headless_user_agent: MagicMock,
+        mock_start_page_user_agent_override: MagicMock,
+    ) -> None:
+        self.web_browser._driver = None
+        proxy = _CloseableWindowDriver(self.driver, "main")
+        mock_create_webdriver.return_value = proxy
+        mock_headless_user_agent.return_value = _CHROME_UA
+        self.driver.execute_async_script.return_value = _HINTS
+
+        def on_window(name: str) -> None:
+            proxy.handle = name
+
+        def on_new_window(_type_hint: Optional[str] = None) -> None:
+            proxy.handle = "tab-2"
+
+        def on_close() -> None:
+            proxy.handle = None
+
+        self.driver.switch_to.window.side_effect = on_window
+        self.driver.switch_to.new_window.side_effect = on_new_window
+        self.driver.close.side_effect = on_close
+
+        self.web_browser.driver
+        self.assertEqual(1, self.driver.execute_cdp_cmd.call_count)
+
+        self.web_browser.driver.switch_to.new_window("tab")
+        self.assertEqual("tab-2", proxy.handle)
+        self.web_browser.driver.close()
+        self.assertIsNone(proxy.handle)
+        with self.assertRaises(NoSuchWindowException):
+            proxy.current_window_handle
+
+        driver = self.web_browser.driver
+        self.assertIs(proxy, driver)
+        self.assertTrue(self.web_browser.is_started)
+        self.assertEqual(1, self.driver.execute_cdp_cmd.call_count)
+
+        self.web_browser.driver.switch_to.window("main")
+        self.assertEqual("main", proxy.handle)
+        self.assertEqual("main", self.web_browser.driver.current_window_handle)
+        self.assertEqual(1, self.driver.execute_cdp_cmd.call_count)
+        self.driver.execute_cdp_cmd.assert_called_once_with(
+            "Emulation.setUserAgentOverride",
+            {"userAgent": _CHROME_UA, "userAgentMetadata": _METADATA},
+        )
+        mock_start_page_user_agent_override.assert_called_once()
+
+    @patch("automation_entities.web_browser.web_browser.start_page_user_agent_override")
+    @patch("automation_entities.web_browser.web_browser.headless_user_agent")
+    @patch("automation_entities.web_browser.web_browser.create_webdriver")
+    def test_driver_read_after_last_window_closed(
+        self,
+        mock_create_webdriver: MagicMock,
+        mock_headless_user_agent: MagicMock,
+        mock_start_page_user_agent_override: MagicMock,
+    ) -> None:
+        self.web_browser._driver = None
+        proxy = _CloseableWindowDriver(self.driver, "main")
+        mock_create_webdriver.return_value = proxy
+        mock_headless_user_agent.return_value = _CHROME_UA
+        self.driver.execute_async_script.return_value = _HINTS
+
+        def on_window(name: str) -> None:
+            proxy.handle = name
+
+        def on_new_window(_type_hint: Optional[str] = None) -> None:
+            proxy.handle = "throwaway"
+
+        def on_close() -> None:
+            proxy.handle = None
+
+        self.driver.switch_to.window.side_effect = on_window
+        self.driver.switch_to.new_window.side_effect = on_new_window
+        self.driver.close.side_effect = on_close
+
+        self.web_browser.driver
+        self.web_browser.driver.close()
+        self.assertIsNone(proxy.handle)
+
+        self.assertIs(proxy, self.web_browser.driver)
+        self.assertTrue(self.web_browser.is_started)
         self.assertEqual(1, self.driver.execute_cdp_cmd.call_count)
         mock_start_page_user_agent_override.assert_called_once()
 

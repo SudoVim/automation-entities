@@ -71,11 +71,20 @@ make check           # pyright + format-check + test + docs
   `override_headless_user_agent=False` skips this. A `UserAgentLookupError`
   is logged, `user_agent` stays unset, and the override stays off. Switching
   tabs does not apply the override again; the watcher covers a new page
-  before its first request.
+  before its first request. Reading `driver` after `driver.close()` must
+  not raise `NoSuchWindowException`. The unit regression closes a tab,
+  switches back through `browser.driver.switch_to.window`, and checks that
+  reading `driver` does not apply the override again.
+  `create_autospec(WebDriver)` stores `current_window_handle` as a child
+  mock, so assigning it cannot raise on read. That regression uses a proxy
+  whose property raises `NoSuchWindowException` once the current handle is
+  cleared.
 - `test_new_tab_user_agent.py` is the exception to the mock rule. It launches
   Chrome and serves `127.0.0.1`. It skips when Chrome is not installed,
   except on CI, where a missing Chrome fails the test. Other tests stay
-  mocked.
+  mocked. One case closes the new tab and switches back through
+  `browser.driver`, then checks the remaining page still has the reduced
+  agent.
 - For wait helpers that call `try_timeout`, patch
   `automation_entities.web_browser.web_browser.try_timeout` (or the module under
   test) and use `assert_try_timeout_partial` when the call is a
@@ -330,6 +339,18 @@ with automation-traverse's `docs/ci-cd.md`.
   when this path is on. `is_started` is true only after a launch that
   opened `baseurl`. The design and its assumptions are in the web browser
   docs under "User agent and client hints".
+- Reading `WebBrowser.driver` returns the held driver. It does not read
+  `current_window_handle` and it does not apply the user agent override.
+  After the selenium driver's `close`, `current_window_handle` raises
+  `NoSuchWindowException` until `switch_to.window` selects a remaining
+  window. The property still returns the driver, so that switch can run.
+  The remaining page keeps the override it received when that page was
+  created. After a launch, the property asserts that the held driver is
+  not `None`. An open window is outside that assertion. Do not apply the
+  override from `driver` access or from `switch_to.window`. A closed
+  current window makes `current_window_handle` raise, and the watcher
+  already sets the override on a new page. `WebBrowser.close` drops the
+  held driver. The selenium `close` leaves the driver started.
 - Selenium is mocked in unit tests; driver creation tests patch
   `webdriver` / `undetected_chromedriver`. `test_new_tab_user_agent.py`
   launches Chrome against `127.0.0.1` and is the exception.

@@ -238,6 +238,7 @@ class WebBrowser(Entity):
 
     .. automethod:: debug_info
     .. autoproperty:: is_started
+    .. autoproperty:: driver
     .. automethod:: close
     .. automethod:: quit
     .. automethod:: refresh
@@ -359,6 +360,29 @@ class WebBrowser(Entity):
         Chrome's own agent is left in place.
         ``is_started`` reports whether a driver is already held, and
         reading it does not start one.
+
+        Reading this property does not inspect the current window.
+        Closing the current tab with the selenium driver's ``close``
+        leaves no current window, and ``current_window_handle`` raises
+        ``NoSuchWindowException`` until ``switch_to.window`` selects
+        another one. This property still returns the driver, so that
+        switch can run. The page switched to keeps the user agent
+        override it received when that page was created. See
+        :ref:`web-browser-user-agent`.
+
+        Assumptions of this property:
+
+        - After a launch, the property asserts that the held driver is
+          not ``None``. An open window is not part of that assertion.
+        - The property returns the held driver. It does not read
+          ``current_window_handle`` and it does not apply the user
+          agent override. A closed current window therefore does not
+          make this read raise ``NoSuchWindowException``.
+        - ``NoSuchWindowException`` from ``current_window_handle`` means
+          there is no current window. Callers that need a window select
+          one with ``switch_to.window`` after reading this property.
+        - ``WebBrowser.close`` closes the current window and drops the
+          held driver. The selenium ``close`` leaves the driver started.
         """
         if not self.is_started:
             self._launch_driver()
