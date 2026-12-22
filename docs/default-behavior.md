@@ -59,6 +59,10 @@ A listener file of the wrong kind is closed and skipped. A `write` that raises `
 <!-- release-notes:begin -->
 ## Default behavior
 
-A headless `WebBrowser` with no `user_agent` still stores the reduced headed agent and that browser's client hints, and it still does not pass `--user-agent`. A page that opens a new tab used to send `HeadlessChrome` on that tab's first request, because the override ran only after the driver switched to the tab. The new tab is now paused until the override is in place, so that first request uses the reduced agent and the full version list. An explicit `user_agent`, a headed browser, and `override_headless_user_agent=False` are unchanged.
+v1.4.0:
+
+- A headless `WebBrowser` with no `user_agent` still stores the reduced headed agent and that browser's client hints, and it still does not pass `--user-agent`. A page that opens a new tab used to send `HeadlessChrome` on that tab's first request, because the override ran only after the driver switched to the tab. The new tab is now paused until the override is in place, so that first request uses the reduced agent and the full version list.
+- Reading `WebBrowser.driver` after the current tab is closed used to raise `NoSuchWindowException`, because that read applied the override and inspected the current window. The property now returns the held driver, so `switch_to.window` can select a remaining tab. The remaining page keeps the override it received when that page was created.
+- An explicit `user_agent`, a headed browser, and `override_headless_user_agent=False` are unchanged.
 
 <!-- release-notes:end -->
